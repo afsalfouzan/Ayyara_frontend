@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { controlClass, FormField, TextArea } from '@/components/ui/controls';
 import { ErrorState } from '@/components/ui/DataState';
 import { Modal } from '@/components/ui/Modal';
+import { PaidFromChoice } from '@/components/ui/PaidFromChoice';
 import { Sheet } from '@/components/ui/Sheet';
 import { toast } from '@/components/ui/Toast';
 import { useSession } from '@/features/auth/session';
@@ -409,7 +410,7 @@ function DispatchDialog({ order, open, onClose }: { order: OrderDetail; open: bo
         <FormField label="Courier charge (₹)" htmlFor="courier-charge" error={errors.charge} hint="What you paid to send this parcel. The customer doesn’t see it. You can add it later if you don’t know it yet.">
           <input id="courier-charge" inputMode="decimal" placeholder="Optional" className={`${controlClass} w-full`} value={charge} onChange={(e) => setCharge(e.target.value)} />
         </FormField>
-        {hasCharge && <PaidFromChoice bankName={order.courierBankName} value={paidFrom} onChange={setPaidFrom} error={errors.paidFrom} />}
+        {hasCharge && <PaidFromChoice {...courierPaidFromChoices(order.courierBankName)} value={paidFrom} onChange={setPaidFrom} error={errors.paidFrom} />}
         <div className="flex justify-end gap-2 border-t border-border pt-4">
           <Button variant="secondary" onClick={onClose}>
             Cancel
@@ -445,34 +446,15 @@ function DispatchDialog({ order, open, onClose }: { order: OrderDetail; open: bo
   );
 }
 
-/** Required with a courier charge: the money leaves that account in Accounts. Bank is the account that receives offline payments. */
-function PaidFromChoice({ bankName, value, onChange, error }: { bankName: string | null; value: CourierPaidFrom | null; onChange: (next: CourierPaidFrom) => void; error?: string }) {
-  const options: { key: CourierPaidFrom; label: string; disabled: boolean }[] = [
-    { key: 'bank', label: bankName ? `Bank · ${bankName}` : 'Bank', disabled: !bankName },
-    { key: 'cash', label: 'Cash in hand', disabled: false },
-  ];
-  return (
-    <fieldset>
-      <legend className="mb-1.5 text-sm font-medium">Paid from</legend>
-      <div role="radiogroup" className="flex flex-wrap gap-2">
-        {options.map((option) => (
-          <button
-            key={option.key}
-            type="button"
-            role="radio"
-            aria-checked={value === option.key}
-            disabled={option.disabled}
-            onClick={() => onChange(option.key)}
-            className={clsx('rounded-lg border px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50', value === option.key ? 'border-fg bg-surface-muted text-fg' : 'border-border text-fg-muted hover:text-fg')}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-      {!bankName && <p className="mt-1.5 text-xs text-fg-muted">No bank account is set to receive offline payments. Mark one in Accounts to pay from the bank.</p>}
-      {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
-    </fieldset>
-  );
+/** The courier's "Paid from" choices. Bank is the account that receives offline payments. */
+function courierPaidFromChoices(bankName: string | null): { options: { key: CourierPaidFrom; label: string; disabled?: boolean }[]; hint?: string } {
+  return {
+    options: [
+      { key: 'bank', label: bankName ? `Bank · ${bankName}` : 'Bank', disabled: !bankName },
+      { key: 'cash', label: 'Cash in hand' },
+    ],
+    hint: bankName ? undefined : 'No bank account is set to receive offline payments. Mark one in Accounts to pay from the bank.',
+  };
 }
 
 /** What the shop paid the courier, shown under the tracking details; staff who dispatch orders can add or change it. */
@@ -521,7 +503,7 @@ function CourierCharge({ order }: { order: OrderDetail }) {
             Cancel
           </Button>
         </div>
-        {hasCharge && <PaidFromChoice bankName={order.courierBankName} value={paidFrom} onChange={setPaidFrom} error={paidFromError} />}
+        {hasCharge && <PaidFromChoice {...courierPaidFromChoices(order.courierBankName)} value={paidFrom} onChange={setPaidFrom} error={paidFromError} />}
         <p className="text-xs text-fg-muted">Leave it empty to remove the charge. Accounts is corrected to match.</p>
       </form>
     );

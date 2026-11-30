@@ -6,11 +6,13 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { controlClass, FormField, Select, TextArea } from '@/components/ui/controls';
 import { Modal } from '@/components/ui/Modal';
+import { PaidFromChoice } from '@/components/ui/PaidFromChoice';
 import { toast } from '@/components/ui/Toast';
 import { useSession } from '@/features/auth/session';
+import { ApiError } from '@/lib/api';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
 import { formatPaise, paiseToInput, parseRupees } from '@/lib/money';
-import { useAddPurchase, type Perfume, type PurchaseItemInput } from './api';
+import { useAddPurchase, type Perfume, type PurchaseItemInput, type StockPaidFrom } from './api';
 
 const PRESET_SIZES = [30, 50, 60, 100];
 const NEW = '__new';
@@ -38,15 +40,15 @@ const emptyRow = (): Row => ({ key: crypto.randomUUID(), perfume: '', size: '', 
 const today = () => new Date().toLocaleDateString('en-CA');
 const isPending = (ref: string) => ref.startsWith('new:');
 
-export function AddPurchaseDialog({ open, onClose, perfumes }: { open: boolean; onClose: () => void; perfumes: Perfume[] }) {
+export function AddPurchaseDialog({ open, onClose, perfumes, bankName }: { open: boolean; onClose: () => void; perfumes: Perfume[]; bankName: string | null | undefined }) {
   return (
     <Modal open={open} onClose={onClose} title="Add purchase" description="Stock received at the godown. Quantities are added as soon as you save.">
-      {open && <PurchaseForm perfumes={perfumes} onDone={onClose} />}
+      {open && <PurchaseForm perfumes={perfumes} bankName={bankName} onDone={onClose} />}
     </Modal>
   );
 }
 
-function PurchaseForm({ perfumes, onDone }: { perfumes: Perfume[]; onDone: () => void }) {
+function PurchaseForm({ perfumes, bankName, onDone }: { perfumes: Perfume[]; bankName: string | null | undefined; onDone: () => void }) {
   const { can } = useSession();
   const canManage = can('products.manage');
   const canCost = can('purchases.view_cost');
@@ -55,6 +57,12 @@ function PurchaseForm({ perfumes, onDone }: { perfumes: Perfume[]; onDone: () =>
   const [requestId] = useState(() => crypto.randomUUID());
   const [date, setDate] = useState(today);
   const [note, setNote] = useState('');
+  // Nothing preselected: whether money leaves Accounts is always chosen by the person.
+  const [paidFrom, setPaidFrom] = useState<StockPaidFrom | null>(null);
+  // "Bank" stops counting as a choice if no account receives offline payments any more.
+  const chosen = paidFrom === 'bank' && !bankName ? null : paidFrom;
+  // A server not yet updated sends no `bankName` at all and would ignore `paidFrom`, so nothing is saved.
+  const serverBehind = bankName === undefined;
   const [rows, setRows] = useState<Row[]>(() => [emptyRow()]);
   const [pendingPerfumes, setPendingPerfumes] = useState<PendingPerfume[]>([]);
   const [pendingSizes, setPendingSizes] = useState<PendingSize[]>([]);
@@ -91,6 +99,7 @@ function PurchaseForm({ perfumes, onDone }: { perfumes: Perfume[]; onDone: () =>
 
   // ── Save ─────────────────────────────────────────────────────────────────
   async function submit() {
+    if (serverBehind) return;
     const next: Record<string, string> = {};
     rows.forEach((row, i) => {
       if (!row.perfume) next[`${i}.perfume`] = 'Choose a perfume';
@@ -104,6 +113,7 @@ function PurchaseForm({ perfumes, onDone }: { perfumes: Perfume[]; onDone: () =>
     rows.forEach((row, i) => {
       if (row.perfume && row.size && combos.filter((c) => c === `${row.perfume}|${row.size}`).length > 1) next[`${i}.size`] = 'Already in the list — combine the quantities';
     });
+    if (!chosen) next.paidFrom = 'Choose where the stock was paid from';
     setErrors(next);
     if (Object.keys(next).length) return;
 
@@ -126,8 +136,9 @@ function PurchaseForm({ perfumes, onDone }: { perfumes: Perfume[]; onDone: () =>
   }
 
   async function save(items: PurchaseItemInput[]) {
+    if (!chosen || serverBehind) return;
     try {
-      const result = await addPurchase.mutateAsync({ requestId, purchaseDate: date, note: note.trim() || null, items });
+      const result = await addPurchase.mutateAsync({ requestId, purchaseDate: date, note: note.trim() || null, paidFrom: chosen, items });
       setConfirming(null);
       toast(`Purchase saved: +${result.purchase.totalQuantity} units added to stock`);
       onDone();
@@ -140,6 +151,9 @@ function PurchaseForm({ perfumes, onDone }: { perfumes: Perfume[]; onDone: () =>
         const field = { mrpPaise: 'size', pricePaise: 'size', sizeMl: 'size', newProduct: 'perfume', productId: 'perfume', unitCostPaise: 'cost', totalCostPaise: 'cost' }[match[2]!] ?? match[2]!;
         mapped[`${match[1]}.${field}`] = message;
       }
+      // "Not enough cash" and "no bank set" belong next to the Paid from choice.
+      const paidFromError = fieldErrors.paidFrom ?? (error instanceof ApiError && error.code === 'INSUFFICIENT_CASH' ? error.message : undefined);
+      if (paidFromError) mapped.paidFrom = paidFromError;
       setConfirming(null);
       if (Object.keys(mapped).length) setErrors(mapped);
       else toast(messageOf(error), 'error');
@@ -308,17 +322,37 @@ function PurchaseForm({ perfumes, onDone }: { perfumes: Perfume[]; onDone: () =>
         </div>
       </div>
 
+      <PaidFromChoice<StockPaidFrom>
+        options={[
+          { key: 'bank', label: bankName ? `Bank · ${bankName}` : 'Bank', disabled: !bankName },
+          { key: 'cash', label: 'Cash in hand' },
+          { key: 'none', label: 'Don’t deduct' },
+        ]}
+        value={chosen}
+        hint={bankName === null ? 'No bank account is set to receive offline payments. Mark one in Accounts to pay from the bank.' : undefined}
+        onChange={(next) => {
+          setPaidFrom(next);
+          setErrors((current) => {
+            const { paidFrom: _, ...rest } = current;
+            return rest;
+          });
+        }}
+        error={errors.paidFrom}
+      />
+
+      {serverBehind && <p className="rounded-lg border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning">The server is still updating. Refresh in a minute.</p>}
+
       <div className="flex justify-end gap-2 border-t border-border pt-5">
         <Button variant="secondary" onClick={onDone}>
           Cancel
         </Button>
-        <Button onClick={submit} loading={addPurchase.isPending}>
+        <Button onClick={submit} loading={addPurchase.isPending} disabled={serverBehind}>
           Save purchase
         </Button>
       </div>
 
       <ConfirmDialog
-        open={confirming !== null}
+        open={confirming !== null && chosen !== null && !serverBehind}
         title="Save this purchase?"
         tone="primary"
         confirmLabel="Yes, save purchase"
@@ -342,6 +376,10 @@ function PurchaseForm({ perfumes, onDone }: { perfumes: Perfume[]; onDone: () =>
             </ul>
             <p className="mt-2 border-t border-border pt-2 font-medium text-fg">
               {totalUnits} bottles · {formatPaise(totalCost)} · received {date}
+            </p>
+            <p className="mt-2 font-medium text-fg">
+              {chosen === 'none' && 'No money will be taken from Accounts.'}
+              {(chosen === 'cash' || chosen === 'bank') && `${formatPaise(totalCost)} will be taken from ${chosen === 'cash' ? 'Cash in hand' : bankName}.`}
             </p>
             <p className="mt-3">Check the costs carefully: they can’t be changed after saving. The bottles are added to stock straight away.</p>
           </>

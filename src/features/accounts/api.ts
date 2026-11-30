@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { FINANCE_KEY, STOCK_KEY } from '@/lib/queryKeys';
 
 /* Accounts & salaries. Amounts are integer paise; positive = money in, negative = money out. */
 
@@ -18,7 +19,7 @@ export type Account = {
   entryCount: number;
 };
 
-export type EntryType = 'razorpay_settlement' | 'offline_sale' | 'offline_refund' | 'income' | 'expense' | 'salary' | 'advance' | 'bonus' | 'transfer' | 'adjustment' | 'courier';
+export type EntryType = 'razorpay_settlement' | 'offline_sale' | 'offline_refund' | 'income' | 'expense' | 'salary' | 'advance' | 'bonus' | 'transfer' | 'adjustment' | 'courier' | 'stock_purchase';
 
 export type Entry = {
   id: number;
@@ -37,7 +38,7 @@ export type Entry = {
   balanceAfterPaise: number;
 };
 
-export type MoneySummary = { onlinePaise: number; offlinePaise: number; otherIncomePaise: number; expensesPaise: number; salariesPaise: number; courierPaise: number; adjustmentsPaise: number; inPaise: number; outPaise: number };
+export type MoneySummary = { onlinePaise: number; offlinePaise: number; otherIncomePaise: number; expensesPaise: number; salariesPaise: number; courierPaise: number; stockPaise: number; adjustmentsPaise: number; inPaise: number; outPaise: number };
 
 export type RazorpayStatus = {
   configured: boolean;
@@ -71,6 +72,7 @@ export const TYPE_LABEL: Record<EntryType, string> = {
   transfer: 'Transfer',
   adjustment: 'Correction',
   courier: 'Courier',
+  stock_purchase: 'Stock purchase',
 };
 
 export const CATEGORY_LABEL: Record<string, string> = {
@@ -135,7 +137,14 @@ export function useStatement(accountId: number | null, filters: StatementFilters
 /** Every money change touches balances, statements and summaries, so they all refresh together. */
 function useFinanceMutation<TInput, TResult = unknown>(run: (input: TInput) => Promise<TResult>) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: run, onSuccess: () => client.invalidateQueries({ queryKey: ['finance'] }) });
+  return useMutation({
+    mutationFn: run,
+    onSuccess: () => {
+      // The stock page names the bank that stock is paid from, which an account change can move.
+      void client.invalidateQueries({ queryKey: STOCK_KEY });
+      return client.invalidateQueries({ queryKey: FINANCE_KEY });
+    },
+  });
 }
 
 export type EntryInput = { requestId: string; accountId: number; direction: 'in' | 'out'; amountPaise: number; entryDate: string; category: string; description: string };
