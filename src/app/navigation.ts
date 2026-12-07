@@ -156,7 +156,7 @@ export const navigation: NavGroup[] = [
         icon: TrendingUp,
         permission: 'accounts.view',
         ownerOnly: true,
-        description: 'Daily profit, and how much of your investment it has earned back.',
+        description: 'Daily profit, and how much of your investment has been earned back.',
         capabilities: [],
         phase: 9,
       },

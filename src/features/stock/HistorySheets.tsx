@@ -7,9 +7,63 @@ import { Pagination } from '@/components/ui/Pagination';
 import { Sheet } from '@/components/ui/Sheet';
 import { formatDateTime } from '@/lib/format';
 import { formatPaise } from '@/lib/money';
-import { usePurchaseHistory, useVariantHistory, type Variant } from './api';
+import { usePurchaseHistory, useVariantHistory, type HistoryEntry, type Variant } from './api';
 
 const TYPE_LABEL = { purchase: 'Purchase', sale: 'Sold', return: 'Returned', adjustment: 'Correction', cancellation: 'Order cancelled' } as const;
+const PAID_FROM = { bank: 'Paid from bank', cash: 'Paid from cash', none: 'Not paid from Accounts' } as const;
+
+/** What the bottles on this line cost and, for sales, what they sold for. Only shown to people who can see cost. */
+function CostDetails({ entry }: { entry: HistoryEntry }) {
+  const lines = entry.costLines ?? [];
+  const bottles = Math.abs(entry.quantity);
+  const sale = entry.type === 'sale' || entry.type === 'return' || entry.type === 'cancellation';
+  if (lines.length === 0 && entry.soldEachPaise == null) {
+    return <p className="mt-1.5 text-xs text-fg-subtle">Cost not recorded for this line</p>;
+  }
+  const label = entry.type === 'purchase' ? 'Bought at' : entry.quantity < 0 ? 'Cost of bottles taken' : 'Cost of bottles put back';
+  return (
+    <div className="mt-2 rounded-md border border-border bg-surface-muted px-3 py-2 text-xs">
+      {lines.length > 0 && (
+        <>
+          <p className="text-fg-muted">{label}</p>
+          <ul className="mt-0.5 space-y-0.5">
+            {lines.map((line) => (
+              <li key={line.unitCostPaise} className="flex justify-between gap-3 tabular-nums">
+                <span>
+                  {line.quantity} × {formatPaise(line.unitCostPaise)}
+                </span>
+                <span>{formatPaise(line.quantity * line.unitCostPaise)}</span>
+              </li>
+            ))}
+          </ul>
+          {entry.costTotalPaise != null && (lines.length > 1 || entry.costTotalPaise !== lines[0]!.quantity * lines[0]!.unitCostPaise) && (
+            <p className="mt-0.5 flex justify-between gap-3 font-medium tabular-nums">
+              <span>Total cost</span>
+              <span>{formatPaise(entry.costTotalPaise)}</span>
+            </p>
+          )}
+        </>
+      )}
+      {entry.type === 'purchase' && entry.paidFrom && <p className="mt-1 text-fg-muted">{PAID_FROM[entry.paidFrom]}</p>}
+      {sale && entry.soldEachPaise != null && (
+        <div className="mt-1 border-t border-border pt-1 tabular-nums">
+          <p className="flex justify-between gap-3">
+            <span>{entry.type === 'sale' ? 'Sold at' : 'Had sold at'}</span>
+            <span>
+              {bottles} × {formatPaise(entry.soldEachPaise)} = {formatPaise(bottles * entry.soldEachPaise)}
+            </span>
+          </p>
+          {entry.type === 'sale' && entry.costTotalPaise != null && (
+            <p className="flex justify-between gap-3 font-medium">
+              <span>Sold price − cost</span>
+              <span>{formatPaise(bottles * entry.soldEachPaise - entry.costTotalPaise)}</span>
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export type HistoryTarget = { name: string; variant: Variant } | null;
 
@@ -36,6 +90,7 @@ export function VariantHistorySheet({ target, onClose }: { target: HistoryTarget
                     {entry.createdBy && ` · ${entry.createdBy}`}
                   </p>
                   {entry.reason && entry.type !== 'purchase' && <p className="mt-0.5 text-xs text-fg-muted">{entry.reason}</p>}
+                  {history.data.canViewCost && <CostDetails entry={entry} />}
                 </div>
                 <div className="text-right">
                   <p className={clsx('text-sm font-semibold tabular-nums', entry.quantity > 0 ? 'text-success' : 'text-danger')}>

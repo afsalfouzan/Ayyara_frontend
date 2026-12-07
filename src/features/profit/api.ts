@@ -36,8 +36,29 @@ export type ProfitAmounts = {
   /** Money received in the period for bills made on earlier days. */
   receivedEarlierPaise: number;
 };
-export type ProfitDay = ProfitAmounts & { date: string; investedPaise: number; recoveredPaise: number; remainingPaise: number };
-export type Investment = { id: number; entryDate: string; amountPaise: number; description: string };
+/** Where the investment stands: counted as money from Accounts, not as profit. */
+export type Position = {
+  /** Investment entries plus stock paid from the bank or cash box plus the cost of UK bottles sold. */
+  investedPaise: number;
+  /** The stock part of `investedPaise`. */
+  stockInvestedPaise: number;
+  /** The UK bottles part of `investedPaise` ("Cost each" on UK sales). Older servers leave it out. */
+  ukInvestedPaise?: number;
+  /** Money received and paid out since the start date; `recoveredPaise` is the difference. */
+  receivedPaise: number;
+  paidOutPaise: number;
+  recoveredPaise: number;
+  remainingPaise: number;
+};
+export type ProfitDay = ProfitAmounts & Position & { date: string };
+export type Investment = {
+  id: number;
+  entryDate: string;
+  amountPaise: number;
+  description: string;
+  /** Same day and amount as stock paid from Bank or Cash, which is counted already. Older servers leave it out. */
+  sameAsStockPaid?: boolean;
+};
 
 export type ProfitOverview = {
   today: string;
@@ -45,7 +66,7 @@ export type ProfitOverview = {
   /** False while the start date is only a guess from the earliest sale or investment. */
   startDateChosen: boolean;
   range: { from: string; to: string };
-  position: { investedPaise: number; recoveredPaise: number; remainingPaise: number };
+  position: Position;
   todayFigures: ProfitDay | null;
   monthTotals: ProfitAmounts;
   allTotals: ProfitAmounts;
@@ -79,6 +100,22 @@ function useProfitMutation<TInput>(run: (input: TInput) => Promise<unknown>) {
   const queryClient = useQueryClient();
   return useMutation({ mutationFn: run, onSuccess: () => queryClient.invalidateQueries({ queryKey: ['profit'] }) });
 }
+
+export type InvestmentHistoryItem = {
+  kind: 'entry' | 'stock' | 'uk';
+  date: string;
+  label: string;
+  /** The account stock was paid from. */
+  account: string | null;
+  amountPaise: number;
+  /** Total invested after this line. */
+  runningTotalPaise: number;
+};
+export type InvestmentHistory = { items: InvestmentHistoryItem[]; totals: { entriesPaise: number; stockPaise: number; ukPaise: number; totalPaise: number } };
+
+/** Every part of the total invested, newest first. */
+export const useInvestmentHistory = (enabled: boolean) =>
+  useQuery({ queryKey: ['profit', 'investment-history'], queryFn: () => api<InvestmentHistory>('/admin/profit/investment-history'), enabled });
 
 export type InvestmentInput = { entryDate: string; amountPaise: number; description: string };
 export const useSaveInvestment = (id: number | null) =>

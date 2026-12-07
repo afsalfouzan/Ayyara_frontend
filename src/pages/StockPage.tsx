@@ -176,7 +176,7 @@ export default function StockPage() {
         )}
       </Panel>
 
-      <AddPurchaseDialog open={adding} onClose={() => setAdding(false)} perfumes={stock.data?.items ?? []} />
+      <AddPurchaseDialog open={adding} onClose={() => setAdding(false)} perfumes={stock.data?.items ?? []} bankName={stock.data ? stock.data.bankName : null} />
       <EditPerfumeSheet perfumeId={editing} onClose={() => setEditing(null)} />
       <CorrectStockSheet target={correcting} reasons={stock.data?.adjustmentReasons ?? {}} onClose={() => setCorrecting(null)} />
       <VariantHistorySheet target={history} onClose={() => setHistory(null)} />

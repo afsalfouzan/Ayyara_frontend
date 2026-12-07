@@ -482,6 +482,7 @@ export function CancelEntryDialog({ entry, onClose }: { entry: Entry | null; onC
             {formatPaise(Math.abs(entry.amountPaise))}
           </p>
           {entry.isTransfer && <p className="mt-1 text-gray-500">This is a transfer, so it will be cancelled on both accounts.</p>}
+          {entry.type === 'stock_purchase' && <p className="mt-1 text-gray-500">Only the money goes back. The bottles stay in stock; correct stock from the Stock page.</p>}
         </div>
       )}
     </ReasonDialog>

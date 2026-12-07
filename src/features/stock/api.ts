@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { FINANCE_KEY, STOCK_KEY } from '@/lib/queryKeys';
 import type { StockStatus } from '@/components/ui/StatusBadges';
 
 export type Photo = { id: number; url: string; alt: string; width: number; height: number; sortOrder: number };
@@ -36,10 +37,16 @@ export type StockOverview = {
   items: Perfume[];
   summary: { perfumes: number; totalOnHand: number; lowStock: number; outOfStock: number };
   adjustmentReasons: Record<string, string>;
+  /** The account "Bank" would pay from; null when none receives offline payments. Missing from a server that doesn't take `paidFrom` yet. */
+  bankName?: string | null;
 };
 
+/** Where the money for a delivery came from; `none` = nothing deducted in Accounts. */
+export type StockPaidFrom = 'bank' | 'cash' | 'none';
+
 export type PurchaseLine = { id: number; variantId: number; productName: string; sizeMl: number; quantity: number; unitCostPaise?: number | null; lineCostPaise?: number | null };
-export type Purchase = { id: number; purchaseDate: string; note: string | null; createdBy: string | null; createdAt: string; items: PurchaseLine[]; totalQuantity: number; totalCostPaise?: number | null };
+/** `paidFrom` is null on purchases recorded before it was asked. */
+export type Purchase = { id: number; purchaseDate: string; note: string | null; paidFrom: StockPaidFrom | null; createdBy: string | null; createdAt: string; items: PurchaseLine[]; totalQuantity: number; totalCostPaise?: number | null };
 
 export type PurchaseItemInput = {
   productId?: number;
@@ -53,17 +60,30 @@ export type PurchaseItemInput = {
   totalCostPaise?: number;
 };
 
-export type HistoryEntry = { id: number; type: 'purchase' | 'sale' | 'return' | 'adjustment' | 'cancellation'; quantity: number; balanceAfter: number; reason: string | null; createdBy: string | null; createdAt: string };
-
-const KEY = ['stock'] as const;
+export type HistoryEntry = {
+  id: number;
+  type: 'purchase' | 'sale' | 'return' | 'adjustment' | 'cancellation';
+  quantity: number;
+  balanceAfter: number;
+  reason: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  orderNumber: string | null;
+  /** Only sent to people who can see cost. Bottles grouped by what they cost. */
+  costLines?: { quantity: number; unitCostPaise: number }[];
+  costTotalPaise?: number | null;
+  /** What each bottle of the order sold for (sales, cancellations and returns). */
+  soldEachPaise?: number | null;
+  paidFrom?: 'bank' | 'cash' | 'none' | null;
+};
 
 export function useStock() {
-  return useQuery({ queryKey: KEY, queryFn: () => api<StockOverview>('/admin/stock') });
+  return useQuery({ queryKey: STOCK_KEY, queryFn: () => api<StockOverview>('/admin/stock') });
 }
 
 export function usePerfume(id: number | null) {
   return useQuery({
-    queryKey: [...KEY, 'perfume', id],
+    queryKey: [...STOCK_KEY, 'perfume', id],
     queryFn: () => api<{ perfume: Perfume }>(`/admin/stock/products/${id}`).then((d) => d.perfume),
     enabled: id != null,
   });
@@ -73,17 +93,22 @@ export function usePerfume(id: number | null) {
 function useRefresh() {
   const queryClient = useQueryClient();
   return (overview?: Partial<StockOverview>) => {
-    if (overview?.items) queryClient.setQueryData(KEY, (current: StockOverview | undefined) => ({ ...current!, ...overview }));
-    void queryClient.invalidateQueries({ queryKey: KEY });
+    if (overview?.items) queryClient.setQueryData(STOCK_KEY, (current: StockOverview | undefined) => ({ ...current!, ...overview }));
+    void queryClient.invalidateQueries({ queryKey: STOCK_KEY });
   };
 }
 
 export function useAddPurchase() {
   const refresh = useRefresh();
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { requestId: string; purchaseDate: string; note: string | null; items: PurchaseItemInput[] }) =>
+    mutationFn: (input: { requestId: string; purchaseDate: string; note: string | null; paidFrom: StockPaidFrom; items: PurchaseItemInput[] }) =>
       api<{ purchase: Purchase } & StockOverview>('/admin/stock/purchases', { method: 'POST', body: input }),
-    onSuccess: (data) => refresh(data),
+    onSuccess: (data) => {
+      refresh(data);
+      // The payment changes balances and statements in Accounts.
+      void queryClient.invalidateQueries({ queryKey: FINANCE_KEY });
+    },
   });
 }
 
@@ -125,8 +150,8 @@ export function useCorrectStock() {
 
 export function useVariantHistory(variantId: number | null, page: number) {
   return useQuery({
-    queryKey: [...KEY, 'history', variantId, page],
-    queryFn: () => api<{ items: HistoryEntry[]; page: number; pageSize: number; total: number }>(`/admin/stock/variants/${variantId}/history?page=${page}&pageSize=20`),
+    queryKey: [...STOCK_KEY, 'history', variantId, page],
+    queryFn: () => api<{ items: HistoryEntry[]; page: number; pageSize: number; total: number; canViewCost?: boolean }>(`/admin/stock/variants/${variantId}/history?page=${page}&pageSize=20`),
     enabled: variantId != null,
     placeholderData: keepPreviousData,
   });
@@ -134,7 +159,7 @@ export function useVariantHistory(variantId: number | null, page: number) {
 
 export function usePurchaseHistory(page: number, enabled: boolean) {
   return useQuery({
-    queryKey: [...KEY, 'purchases', page],
+    queryKey: [...STOCK_KEY, 'purchases', page],
     queryFn: () => api<{ items: Purchase[]; page: number; pageSize: number; total: number; canViewCost: boolean }>(`/admin/stock/purchases?page=${page}&pageSize=10`),
     enabled,
     placeholderData: keepPreviousData,

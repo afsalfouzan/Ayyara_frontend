@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { CalendarDays, ChevronRight, Download, Landmark, Mail, Pencil, PiggyBank, Plus, Target, Trash2, TrendingUp } from 'lucide-react';
+import { CalendarDays, ChevronRight, Download, History, Landmark, Mail, Pencil, PiggyBank, Plus, Target, Trash2, TrendingUp } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/Button';
@@ -9,10 +9,12 @@ import { DatePicker, DateRangePicker } from '@/components/ui/DatePicker';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { Pagination } from '@/components/ui/Pagination';
 import { Panel, PanelHeader } from '@/components/ui/Panel';
+import { Sheet } from '@/components/ui/Sheet';
 import { StatTile } from '@/components/ui/StatTile';
 import { toast } from '@/components/ui/Toast';
-import { costsOf, downloadReport, useDeleteInvestment, useProfit, useSaveInvestment, useSendReport, useSetStartDate, type Investment, type ProfitAmounts, type ProfitDay, type ProfitOverview } from '@/features/profit/api';
+import { costsOf, downloadReport, useDeleteInvestment, useInvestmentHistory, useProfit, useSaveInvestment, useSendReport, useSetStartDate, type Investment, type ProfitAmounts, type ProfitDay, type ProfitOverview } from '@/features/profit/api';
 import { FILTER_PRESETS, presetRange } from '@/features/reports/range';
 import { formatDay, istToday } from '@/lib/dates';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
@@ -50,6 +52,7 @@ export default function ProfitPage() {
   const profit = useProfit(range);
   const [investmentDialog, setInvestmentDialog] = useState<InvestmentDialogState>({ open: false, entry: null });
   const [startOpen, setStartOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [busyDate, setBusyDate] = useState<string | null>(null);
   const sendReport = useSendReport();
   const [params, setParams] = useSearchParams();
@@ -89,7 +92,7 @@ export default function ProfitPage() {
     <div className="space-y-6">
       <PageHeader
         title="Profit & Investment"
-        description="What the business earned each day after every cost, and how much of your investment it has earned back. Only you can see this page."
+        description="What the business earned each day after every cost, and how much of your investment has been earned back. Only you can see this page."
         actions={
           <>
             <Button variant="secondary" onClick={() => void download(istToday())} loading={busyDate === istToday()}>
@@ -99,6 +102,10 @@ export default function ProfitPage() {
             <Button variant="secondary" onClick={emailToday} loading={sendReport.isPending}>
               <Mail className="size-4" aria-hidden />
               Email it to me
+            </Button>
+            <Button variant="secondary" onClick={() => setHistoryOpen(true)}>
+              <History className="size-4" aria-hidden />
+              Investment history
             </Button>
             <Button onClick={() => setInvestmentDialog({ open: true, entry: null })}>
               <Plus className="size-4" aria-hidden />
@@ -125,7 +132,7 @@ export default function ProfitPage() {
             <Breakdown title="This month" subtitle={`${formatDay(data.startDate > `${data.today.slice(0, 7)}-01` ? data.startDate : `${data.today.slice(0, 7)}-01`)} until today`} amounts={data.monthTotals} resultLabel={['Profit this month', 'Loss this month']} period={{ from: data.startDate > `${data.today.slice(0, 7)}-01` ? data.startDate : `${data.today.slice(0, 7)}-01`, to: data.today }} />
             <Breakdown title="Total profit" subtitle={`${formatDay(data.startDate)} until today`} amounts={data.allTotals} resultLabel={['Total profit earned', 'Total loss']} period={{ from: data.startDate, to: data.today }} />
             <div className="lg:self-start">
-              <Investments entries={data.investments} total={data.position.investedPaise} onAdd={() => setInvestmentDialog({ open: true, entry: null })} onEdit={(entry) => setInvestmentDialog({ open: true, entry })} />
+              <Investments entries={data.investments} total={data.position.investedPaise} stock={data.position.stockInvestedPaise} uk={data.position.ukInvestedPaise ?? 0} onHistory={() => setHistoryOpen(true)} onAdd={() => setInvestmentDialog({ open: true, entry: null })} onEdit={(entry) => setInvestmentDialog({ open: true, entry })} />
             </div>
           </div>
 
@@ -150,36 +157,38 @@ export default function ProfitPage() {
           </Panel>
 
           <p className="px-1 text-xs text-gray-500">
-            A sale counts on the day its payment was received. Monthly salaries, rent, electricity and maintenance are shared out over the days of their month. The cost of each bottle comes from the purchase it belonged to, newest purchase first. Courier charges come
-            from dispatched orders.
+            In profit, a sale counts on the day its payment was received. Monthly salaries, rent, electricity and maintenance are shared out over the days of their month. The cost of each bottle comes from the purchase it belonged to, newest purchase first. Courier charges
+            come from dispatched orders. The investment boxes at the top count money instead: what came into your accounts and what was paid out of them. Website money counts when Razorpay pays it into the bank.
           </p>
         </>
       )}
 
       <InvestmentDialog state={investmentDialog} onClose={() => setInvestmentDialog((current) => ({ ...current, open: false }))} />
+      <InvestmentHistorySheet open={historyOpen} onClose={() => setHistoryOpen(false)} />
       {data && <StartDateDialog open={startOpen} current={data.startDate} onClose={() => setStartOpen(false)} />}
     </div>
   );
 }
 
 function Position({ data, onChangeStart }: { data: ProfitOverview; onChangeStart: () => void }) {
-  const { investedPaise, recoveredPaise, remainingPaise } = data.position;
+  const { investedPaise, stockInvestedPaise, ukInvestedPaise = 0, receivedPaise, paidOutPaise, recoveredPaise, remainingPaise } = data.position;
+  const entryCount = `${data.investments.length} entr${data.investments.length === 1 ? 'y' : 'ies'}`;
   const share = investedPaise > 0 ? Math.max(0, Math.min(1, recoveredPaise / investedPaise)) : 0;
   const done = investedPaise > 0 && remainingPaise <= 0;
   return (
     <Panel className="p-5">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatTile label="Total invested" value={formatPaise(investedPaise)} hint={`${data.investments.length} entr${data.investments.length === 1 ? 'y' : 'ies'}`} icon={PiggyBank} color="blue" highlight />
+        <StatTile label="Total invested" value={formatPaise(investedPaise)} hint={[entryCount, stockInvestedPaise > 0 && `${formatPaise(stockInvestedPaise)} stock`, ukInvestedPaise > 0 && `${formatPaise(ukInvestedPaise)} UK bottles`].filter(Boolean).join(' + ')} icon={PiggyBank} color="blue" highlight />
         <StatTile
-          label={recoveredPaise < 0 ? 'Lost so far' : 'Earned back so far'}
+          label={recoveredPaise < 0 ? 'Paid out more than received' : 'Earned back so far'}
           value={formatPaise(Math.abs(recoveredPaise))}
-          hint={`Profit since ${formatDay(data.startDate)}`}
+          hint={`${formatPaise(receivedPaise)} received − ${formatPaise(paidOutPaise)} paid out`}
           icon={TrendingUp}
           color={recoveredPaise < 0 ? 'rose' : 'emerald'}
           highlight
         />
         <StatTile
-          label={done ? 'Profit beyond your investment' : 'Still to earn back'}
+          label={done ? 'Earned beyond your investment' : 'Still to earn back'}
           value={formatPaise(Math.abs(remainingPaise))}
           hint={investedPaise === 0 ? 'Add what you invested to track this' : done ? 'Your investment is fully earned back' : `${Math.round(share * 100)}% earned back`}
           icon={Target}
@@ -196,7 +205,7 @@ function Position({ data, onChangeStart }: { data: ProfitOverview; onChangeStart
       )}
       <p className="mt-3 flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
         <span>
-          Profit is counted from <span className="font-semibold text-neutral-900">{formatDay(data.startDate)}</span>
+          Profit and money are counted from <span className="font-semibold text-neutral-900">{formatDay(data.startDate)}</span>
           {!data.startDateChosen && ' (your first sale or investment)'}.
         </span>
         <button type="button" className="font-semibold text-neutral-900 underline underline-offset-2" onClick={onChangeStart}>
@@ -486,7 +495,7 @@ function DayTable({ days, totals, busyDate, onDownload, onLoadMore, loading }: {
   );
 }
 
-function Investments({ entries, total, onAdd, onEdit }: { entries: Investment[]; total: number; onAdd: () => void; onEdit: (entry: Investment) => void }) {
+function Investments({ entries, total, stock, uk, onHistory, onAdd, onEdit }: { entries: Investment[]; total: number; stock: number; uk: number; onHistory: () => void; onAdd: () => void; onEdit: (entry: Investment) => void }) {
   const remove = useDeleteInvestment();
   const [confirming, setConfirming] = useState<Investment | null>(null);
 
@@ -507,15 +516,21 @@ function Investments({ entries, total, onAdd, onEdit }: { entries: Investment[];
         icon={PiggyBank}
         iconClass="text-blue-600"
         title="What you invested"
-        description="Money you put into the business to set it up: equipment, the first stock, deposits. Day-to-day spending goes in Accounts, not here."
+        description="Money you put into the business, such as equipment, the first stock and deposits. Stock paid from Bank or Cash and the cost of UK bottles sold are added by themselves. Day-to-day spending goes in Accounts, not here."
         actions={
-          <Button size="sm" variant="secondary" onClick={onAdd}>
-            <Plus className="size-3.5" aria-hidden />
-            Add
-          </Button>
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" onClick={onHistory}>
+              <History className="size-3.5" aria-hidden />
+              History
+            </Button>
+            <Button size="sm" variant="secondary" onClick={onAdd}>
+              <Plus className="size-3.5" aria-hidden />
+              Add
+            </Button>
+          </div>
         }
       />
-      {entries.length === 0 ? (
+      {entries.length === 0 && stock === 0 && uk === 0 ? (
         <EmptyState icon={PiggyBank} title="No investment entered yet" description="Add what you put into the business, and this page will show how much of it has been earned back." />
       ) : (
         <ul className="divide-y divide-border">
@@ -524,6 +539,9 @@ function Investments({ entries, total, onAdd, onEdit }: { entries: Investment[];
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium break-words">{entry.description}</p>
                 <p className="text-xs text-fg-muted">{formatDay(entry.entryDate)}</p>
+                {entry.sameAsStockPaid && (
+                  <p className="mt-1 text-xs font-medium text-orange-700">Stock of this amount paid from Bank or Cash on this day is already counted. Remove this entry unless it is for something else.</p>
+                )}
               </div>
               <p className="text-sm font-semibold tabular-nums">{formatPaise(entry.amountPaise)}</p>
               <div className="flex gap-1">
@@ -536,6 +554,24 @@ function Investments({ entries, total, onAdd, onEdit }: { entries: Investment[];
               </div>
             </li>
           ))}
+          {stock > 0 && (
+            <li className="flex flex-wrap items-center gap-3 px-5 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">Stock paid from Bank or Cash</p>
+                <p className="text-xs text-fg-muted">Added automatically. To remove one, cancel it in Accounts.</p>
+              </div>
+              <p className="text-sm font-semibold tabular-nums">{formatPaise(stock)}</p>
+            </li>
+          )}
+          {uk > 0 && (
+            <li className="flex flex-wrap items-center gap-3 px-5 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">UK bottles (cost on UK sales)</p>
+                <p className="text-xs text-fg-muted">Added automatically from “Cost each” on UK sales. Don’t enter UK bottles here or as a purchase. A cancelled UK sale is taken out.</p>
+              </div>
+              <p className="text-sm font-semibold tabular-nums">{formatPaise(uk)}</p>
+            </li>
+          )}
           <li className="flex items-center justify-between bg-gray-50 px-5 py-3 text-sm font-semibold">
             <span>Total invested</span>
             <span className="tabular-nums">{formatPaise(total)}</span>
@@ -565,7 +601,7 @@ function Investments({ entries, total, onAdd, onEdit }: { entries: Investment[];
 
 function InvestmentDialog({ state, onClose }: { state: InvestmentDialogState; onClose: () => void }) {
   return (
-    <Modal size="md" open={state.open} onClose={onClose} title={state.entry ? 'Edit investment' : 'Add investment'} description="Money you put into the business. It isn’t taken from any account here.">
+    <Modal size="md" open={state.open} onClose={onClose} title={state.entry ? 'Edit investment' : 'Add investment'} description="Money you put into the business. It isn’t taken from any account here. Don’t add stock paid from Bank or Cash or UK bottles: they are counted already.">
       {state.open && <InvestmentForm entry={state.entry} onDone={onClose} />}
     </Modal>
   );
@@ -657,5 +693,60 @@ function StartDateForm({ current, onDone }: { current: string; onDone: () => voi
         </Button>
       </div>
     </form>
+  );
+}
+
+const KIND_LABEL = { entry: 'Added by you', stock: 'Stock paid', uk: 'UK bottles' } as const;
+const KIND_CLASS = { entry: 'bg-blue-50 text-blue-700', stock: 'bg-amber-50 text-amber-700', uk: 'bg-violet-50 text-violet-700' } as const;
+const HISTORY_PAGE = 20;
+
+/** Every part of the total invested, newest first, with the total after each line. */
+function InvestmentHistorySheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const history = useInvestmentHistory(open);
+  const [page, setPage] = useState(1);
+  const items = history.data?.items ?? [];
+  const shown = items.slice((page - 1) * HISTORY_PAGE, page * HISTORY_PAGE);
+  return (
+    <Sheet open={open} onClose={() => { setPage(1); onClose(); }} title="Investment history" description="Everything counted in Total invested, newest first.">
+      {history.isPending ? (
+        <TableSkeleton rows={5} />
+      ) : history.error ? (
+        <ErrorState error={history.error} onRetry={() => void history.refetch()} />
+      ) : items.length === 0 ? (
+        <EmptyState icon={History} title="Nothing invested yet" />
+      ) : (
+        <div className="-mx-5 sm:-mx-6">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 border-b border-border px-5 pb-4 text-sm sm:px-6">
+            <dt className="text-fg-muted">Added by you</dt>
+            <dd className="text-right tabular-nums">{formatPaise(history.data.totals.entriesPaise)}</dd>
+            <dt className="text-fg-muted">Stock paid from Bank or Cash</dt>
+            <dd className="text-right tabular-nums">{formatPaise(history.data.totals.stockPaise)}</dd>
+            <dt className="text-fg-muted">UK bottles</dt>
+            <dd className="text-right tabular-nums">{formatPaise(history.data.totals.ukPaise)}</dd>
+            <dt className="font-semibold">Total invested</dt>
+            <dd className="text-right font-semibold tabular-nums">{formatPaise(history.data.totals.totalPaise)}</dd>
+          </dl>
+          <ul className="divide-y divide-border">
+            {shown.map((item, index) => (
+              <li key={`${item.kind}-${item.date}-${index}`} className="flex items-start gap-4 px-5 py-3 sm:px-6">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium break-words">{item.label}</p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
+                    <span className={clsx('rounded px-1.5 py-0.5 font-medium', KIND_CLASS[item.kind])}>{KIND_LABEL[item.kind]}</span>
+                    <span>{formatDay(item.date)}</span>
+                    {item.account && <span>· {item.account}</span>}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-semibold tabular-nums">+{formatPaise(item.amountPaise)}</p>
+                  <p className="text-xs text-fg-subtle tabular-nums">total {formatPaise(item.runningTotalPaise)}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <Pagination page={page} pageSize={HISTORY_PAGE} total={items.length} onPageChange={setPage} />
+        </div>
+      )}
+    </Sheet>
   );
 }
