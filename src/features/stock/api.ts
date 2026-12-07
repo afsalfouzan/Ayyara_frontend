@@ -60,7 +60,22 @@ export type PurchaseItemInput = {
   totalCostPaise?: number;
 };
 
-export type HistoryEntry = { id: number; type: 'purchase' | 'sale' | 'return' | 'adjustment' | 'cancellation'; quantity: number; balanceAfter: number; reason: string | null; createdBy: string | null; createdAt: string };
+export type HistoryEntry = {
+  id: number;
+  type: 'purchase' | 'sale' | 'return' | 'adjustment' | 'cancellation';
+  quantity: number;
+  balanceAfter: number;
+  reason: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  orderNumber: string | null;
+  /** Only sent to people who can see cost. Bottles grouped by what they cost. */
+  costLines?: { quantity: number; unitCostPaise: number }[];
+  costTotalPaise?: number | null;
+  /** What each bottle of the order sold for (sales, cancellations and returns). */
+  soldEachPaise?: number | null;
+  paidFrom?: 'bank' | 'cash' | 'none' | null;
+};
 
 export function useStock() {
   return useQuery({ queryKey: STOCK_KEY, queryFn: () => api<StockOverview>('/admin/stock') });
@@ -136,7 +151,7 @@ export function useCorrectStock() {
 export function useVariantHistory(variantId: number | null, page: number) {
   return useQuery({
     queryKey: [...STOCK_KEY, 'history', variantId, page],
-    queryFn: () => api<{ items: HistoryEntry[]; page: number; pageSize: number; total: number }>(`/admin/stock/variants/${variantId}/history?page=${page}&pageSize=20`),
+    queryFn: () => api<{ items: HistoryEntry[]; page: number; pageSize: number; total: number; canViewCost?: boolean }>(`/admin/stock/variants/${variantId}/history?page=${page}&pageSize=20`),
     enabled: variantId != null,
     placeholderData: keepPreviousData,
   });
