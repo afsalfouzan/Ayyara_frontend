@@ -70,6 +70,23 @@ function StatusBadge({ user }: { user: UserListItem }) {
   return <Badge tone="success">Active</Badge>;
 }
 
+/** "All branches · role", or each chosen branch with its role. */
+function AccessText({ user }: { user: UserListItem }) {
+  if (user.isCombined) {
+    return (
+      <span className="block">
+        All branches · {user.isOwner ? 'Owner' : (user.roleName ?? 'No role')}
+      </span>
+    );
+  }
+  if (user.branches.length === 0) return <span className="block">No branch</span>;
+  return user.branches.map((item) => (
+    <span key={item.branchId} className="block">
+      {item.branchName} · {item.roleName ?? 'No role'}
+    </span>
+  ));
+}
+
 function UsersTable({ onEdit }: { onEdit: (id: number) => void }) {
   const [filters, setFilters] = useState<UserFilters>({ page: 1, search: '', status: 'all' });
   const deferredSearch = useDeferredValue(filters.search);
@@ -105,7 +122,7 @@ function UsersTable({ onEdit }: { onEdit: (id: number) => void }) {
             <thead>
               <tr className="border-b border-border text-left text-xs font-medium text-fg-subtle">
                 <th className="px-5 py-3 font-medium">User</th>
-                <th className="px-5 py-3 font-medium">Role</th>
+                <th className="px-5 py-3 font-medium">Access</th>
                 <th className="px-5 py-3 font-medium">Status</th>
                 <th className="px-5 py-3 font-medium">Last sign-in</th>
                 <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
@@ -118,7 +135,9 @@ function UsersTable({ onEdit }: { onEdit: (id: number) => void }) {
                     <p className="font-medium text-fg">{user.name}</p>
                     <p className="text-xs text-fg-muted">{user.email}</p>
                   </td>
-                  <td className="px-5 py-3 text-fg-muted">{user.isOwner ? <Badge tone="info">Owner</Badge> : (user.roleName ?? 'No role')}</td>
+                  <td className="px-5 py-3 text-fg-muted">
+                    <AccessText user={user} />
+                  </td>
                   <td className="px-5 py-3"><StatusBadge user={user} /></td>
                   <td className="px-5 py-3 text-fg-muted">{formatRelative(user.lastLoginAt)}</td>
                   <td className="px-5 py-3 text-right">
@@ -138,7 +157,10 @@ function UsersTable({ onEdit }: { onEdit: (id: number) => void }) {
                 <button type="button" onClick={() => onEdit(user.id)} className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-surface-muted">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-fg">{user.name}</p>
-                    <p className="truncate text-xs text-fg-muted">{user.isOwner ? 'Owner' : (user.roleName ?? 'No role')} · {formatRelative(user.lastLoginAt)}</p>
+                    <div className="text-xs text-fg-muted">
+                      <AccessText user={user} />
+                    </div>
+                    <p className="text-[11px] text-fg-subtle">{formatRelative(user.lastLoginAt)}</p>
                   </div>
                   <StatusBadge user={user} />
                   <ChevronRight className="size-4 text-fg-subtle" aria-hidden />

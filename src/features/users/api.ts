@@ -4,6 +4,11 @@ import type { Permission } from '@/lib/permissions';
 
 export type Override = { permission: Permission; effect: 'grant' | 'deny' };
 
+export type BranchAccess = { branchId: number; roleId: number | null; overrides: Override[] };
+
+/** One role in every branch, or chosen branches with a role each. */
+export type UserAccess = { kind: 'all'; roleId: number | null; overrides: Override[] } | { kind: 'branches'; branches: BranchAccess[] };
+
 export type UserListItem = {
   id: number;
   name: string;
@@ -13,13 +18,17 @@ export type UserListItem = {
   mustChangePassword: boolean;
   roleId: number | null;
   roleName: string | null;
+  /** The owner, or access to all branches. */
+  isCombined: boolean;
+  /** Empty with access to all branches. */
+  branches: { branchId: number; branchName: string; roleId: number | null; roleName: string | null }[];
   lastLoginAt: string | null;
   createdAt: string;
 };
 
 export type UserDetail = UserListItem & {
   lockedUntil: string | null;
-  overrides: Override[];
+  access: UserAccess;
   effectivePermissions: Permission[];
 };
 
@@ -76,7 +85,7 @@ function useInvalidateAccess() {
   return () => Promise.all([queryClient.invalidateQueries({ queryKey: ['users'] }), queryClient.invalidateQueries({ queryKey: ['roles'] })]);
 }
 
-export type CreateUserInput = { name: string; email: string; roleId: number | null; temporaryPassword: string; overrides?: Override[] };
+export type CreateUserInput = { name: string; email: string; temporaryPassword: string; access: UserAccess };
 
 export function useCreateUser() {
   const invalidate = useInvalidateAccess();
@@ -86,7 +95,7 @@ export function useCreateUser() {
   });
 }
 
-export type UpdateUserInput = { name?: string; roleId?: number | null; isActive?: boolean; overrides?: Override[] };
+export type UpdateUserInput = { name?: string; isActive?: boolean; access?: UserAccess };
 
 export function useUpdateUser(id: number) {
   const invalidate = useInvalidateAccess();

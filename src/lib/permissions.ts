@@ -34,3 +34,6 @@ export const PERMISSIONS = [
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
+
+/** Pages that belong to no branch; they work only with access to all branches. */
+export const COMBINED_ONLY: ReadonlySet<Permission> = new Set<Permission>(['notifications.manage', 'users.manage', 'settings.manage']);

@@ -6,6 +6,7 @@ import { FINANCE_KEY, STOCK_KEY } from '@/lib/queryKeys';
 
 export type Account = {
   id: number;
+  branchId: number;
   branchName: string;
   name: string;
   kind: 'bank' | 'cash';
@@ -39,7 +40,7 @@ export type Entry = {
   balanceAfterPaise: number;
 };
 
-export type MoneySummary = { onlinePaise: number; offlinePaise: number; otherIncomePaise: number; expensesPaise: number; salariesPaise: number; courierPaise: number; stockPaise: number; adjustmentsPaise: number; inPaise: number; outPaise: number };
+export type MoneySummary = { onlinePaise: number; offlinePaise: number; otherIncomePaise: number; expensesPaise: number; salariesPaise: number; courierPaise: number; stockPaise: number; adjustmentsPaise: number; betweenInPaise: number; betweenOutPaise: number; inPaise: number; outPaise: number };
 
 export type RazorpayStatus = {
   configured: boolean;
@@ -55,6 +56,8 @@ export type RazorpayStatus = {
 export type Overview = {
   accounts: Account[];
   totalBalancePaise: number;
+  /** All branches only: the money in every account listed. */
+  totals?: { bankPaise: number; cashPaise: number; totalPaise: number };
   summary: MoneySummary;
   /** Null for a branch whose accounts don’t receive Razorpay payouts. */
   razorpay: RazorpayStatus | null;
@@ -136,6 +139,43 @@ export function useStatement(accountId: number | null, filters: StatementFilters
   });
 }
 
+/** Every branch's accounts, whichever branch this tab is in: where money may be moved to, with access to all branches. */
+export function useAllAccounts(enabled: boolean) {
+  return useQuery({
+    queryKey: ['finance', 'all-accounts'],
+    queryFn: () => api<{ accounts: Account[] }>('/admin/finance/accounts', { headers: { 'X-Branch': 'all' } }),
+    select: (data) => data.accounts,
+    enabled,
+  });
+}
+
+export type HistoryFilters = { from: string; to: string; direction: 'all' | 'in' | 'out'; type: EntryType | 'all'; branch: number | null; accountId: number | null };
+
+export type HistoryEntry = Entry & { accountId: number; accountName: string; branchId: number; branchName: string };
+
+export type History = { items: HistoryEntry[]; period: { inPaise: number; outPaise: number }; page: number; pageSize: number; total: number };
+
+/** The filters as the history and its export take them. */
+export function historyParams(filters: HistoryFilters) {
+  const params = rangeParams(filters);
+  params.set('direction', filters.direction);
+  params.set('type', filters.type);
+  if (filters.branch) params.set('branch', String(filters.branch));
+  if (filters.accountId) params.set('accountId', String(filters.accountId));
+  return params;
+}
+
+export function useHistory(filters: HistoryFilters, page: number) {
+  const params = historyParams(filters);
+  params.set('page', String(page));
+  params.set('pageSize', '25');
+  return useQuery({
+    queryKey: ['finance', 'history', filters, page],
+    queryFn: () => api<History>(`/admin/finance/entries?${params}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** Every money change touches balances, statements and summaries, so they all refresh together. */
 function useFinanceMutation<TInput, TResult = unknown>(run: (input: TInput) => Promise<TResult>) {
   const client = useQueryClient();
@@ -167,12 +207,14 @@ export const useCreateAccount = () => useFinanceMutation((body: AccountInput) =>
 export const useUpdateAccount = () =>
   useFinanceMutation(({ id, ...body }: { id: number } & Partial<AccountInput> & { receivesOnline?: true; receivesOffline?: true; isActive?: boolean }) => api(`/admin/finance/accounts/${id}`, { method: 'PATCH', body }));
 
-export const useSyncRazorpay = () => useFinanceMutation(() => api<{ configured: boolean; added: number; addedPaise: number; error?: string }>('/admin/finance/razorpay/sync', { method: 'POST' }));
+/** A branch that doesn't receive the payouts is only told that the check ran. */
+export const useSyncRazorpay = () => useFinanceMutation(() => api<{ configured: boolean; added?: number; addedPaise?: number; error?: string }>('/admin/finance/razorpay/sync', { method: 'POST' }));
 
 /* ── Salaries ─────────────────────────────────────────────────────────── */
 
 export type Employee = {
   id: number;
+  branchName: string;
   name: string;
   role: string;
   phone: string | null;

@@ -2,9 +2,11 @@ import { LogOut, UserCog } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useLogout, useSession } from '@/features/auth/session';
+import { roleIn, useBranch } from '@/features/branches/useBranch';
 
 export function UserMenu() {
   const { user } = useSession();
+  const { branch } = useBranch();
   const logout = useLogout();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -46,7 +48,7 @@ export function UserMenu() {
         <span className="grid size-8 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-fg">{initials}</span>
         <span className="hidden text-left leading-tight sm:block">
           <span className="block text-sm font-medium text-fg">{user.name}</span>
-          <span className="block text-xs text-fg-muted">{user.role}</span>
+          <span className="block text-xs text-fg-muted">{roleIn(user, branch)}</span>
         </span>
       </button>
 

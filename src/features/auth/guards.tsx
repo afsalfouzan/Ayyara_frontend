@@ -36,7 +36,8 @@ export function RequireAuth() {
 }
 
 /** UI-level gate. The backend independently rejects any request lacking the permission. */
-export function RequirePermission({ permission, ownerOnly, children }: { permission: Permission; ownerOnly?: boolean; children: ReactNode }) {
+export function RequirePermission({ permission, ownerOnly, combinedOnly, children }: { permission: Permission; ownerOnly?: boolean; combinedOnly?: boolean; children: ReactNode }) {
   const { can, user } = useSession();
-  return (ownerOnly ? Boolean(user?.isOwner) : can(permission)) ? children : <ForbiddenPage />;
+  const allowed = ownerOnly ? Boolean(user?.isOwner) : can(permission) && (!combinedOnly || Boolean(user?.isOwner || user?.isCombined));
+  return allowed ? children : <ForbiddenPage />;
 }

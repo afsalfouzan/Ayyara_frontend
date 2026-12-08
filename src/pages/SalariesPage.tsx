@@ -13,6 +13,8 @@ import { monthName, shiftMonth, usePayroll, useReverseSalary, useSalaryAccounts,
 import { ReasonDialog } from '@/features/accounts/forms';
 import { EmployeeDialog, PayDialog, type EmployeeDialogState, type PayDialogState } from '@/features/accounts/salary-forms';
 import { useSession } from '@/features/auth/session';
+import { BranchOnly } from '@/features/branches/BranchOnly';
+import { useBranch, useSeveralBranches } from '@/features/branches/useBranch';
 import { formatDay, istToday } from '@/lib/dates';
 import { messageOf } from '@/lib/errors';
 import { formatPaise } from '@/lib/money';
@@ -69,7 +71,10 @@ function RowActions({ employee, onPay, onEdit }: { employee: Employee; onPay: (k
 
 export default function SalariesPage() {
   const { can } = useSession();
-  const canManage = can('salaries.manage');
+  const { isAll, branch } = useBranch();
+  const several = useSeveralBranches();
+  // All branches is view only: nothing there adds, pays or cancels.
+  const canManage = can('salaries.manage') && !isAll;
   const thisMonth = istToday().slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
   const payroll = usePayroll(month);
@@ -88,12 +93,15 @@ export default function SalariesPage() {
   const people = payroll.data?.items ?? [];
   const active = people.filter((p) => p.isActive);
   const former = people.filter((p) => !p.isActive);
+  const branchOf = new Map(people.map((person) => [person.id, person.branchName]));
 
-  const addButton = canManage && (
-    <Button onClick={() => setEmployeeDialog({ mode: 'create' })}>
-      <UserPlus className="size-4" aria-hidden />
-      Add employee
-    </Button>
+  const addButton = can('salaries.manage') && (
+    <BranchOnly>
+      <Button onClick={() => setEmployeeDialog({ mode: 'create' })}>
+        <UserPlus className="size-4" aria-hidden />
+        Add employee
+      </Button>
+    </BranchOnly>
   );
 
   return (
@@ -116,14 +124,14 @@ export default function SalariesPage() {
       {summary && (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <StatTile label="Salaries paid" value={`${summary.paidCount} of ${summary.employees}`} hint={summary.employees - summary.paidCount > 0 ? `${summary.employees - summary.paidCount} still to pay for ${monthName(month)}` : summary.employees ? 'Everyone is paid' : 'No employees yet'} icon={Users} color={summary.employees && summary.paidCount === summary.employees ? 'emerald' : 'orange'} highlight />
-          <StatTile label="Monthly salary bill" value={formatPaise(summary.monthlyBillPaise)} hint="All employees together" icon={IndianRupee} color="blue" />
+          <StatTile label="Monthly salary bill" value={formatPaise(summary.monthlyBillPaise)} hint={isAll ? 'All branches together' : 'All employees together'} icon={IndianRupee} color="blue" />
           <StatTile label="Paid out this month" value={formatPaise(summary.paidOutPaise)} hint="Salaries, advances and bonuses" icon={Wallet} color="purple" />
           <StatTile label="Advances to take back" value={formatPaise(summary.advanceOutstandingPaise)} hint="Owed by employees" icon={HandCoins} color={summary.advanceOutstandingPaise > 0 ? 'rose' : 'gray'} />
         </div>
       )}
 
       <Panel>
-        <PanelHeader title="Employees" description={`Who has been paid for ${monthName(month)}.`} icon={Users} />
+        <PanelHeader title="Employees" description={`Who has been paid for ${monthName(month)}${several && !isAll ? ` in ${branch?.name}` : ''}.`} icon={Users} />
         {payroll.isPending ? (
           <TableSkeleton />
         ) : payroll.error ? (
@@ -136,6 +144,7 @@ export default function SalariesPage() {
               <thead>
                 <tr className="border-b border-border text-left text-xs text-fg-subtle">
                   <th className="px-5 py-3 font-medium">Employee</th>
+                  {isAll && <th className="px-3 py-3 font-medium">Branch</th>}
                   <th className="px-3 py-3 text-right font-medium">Monthly salary</th>
                   <th className="px-3 py-3 text-right font-medium">Advance owed</th>
                   <th className="px-3 py-3 font-medium">{monthName(month)}</th>
@@ -151,6 +160,7 @@ export default function SalariesPage() {
                         {employee.role ? `${employee.role} · ` : ''}Joined {formatDay(employee.startedOn)}
                       </p>
                     </td>
+                    {isAll && <td className="px-3 py-3 text-xs font-bold text-neutral-900">{employee.branchName}</td>}
                     <td className="px-3 py-3 text-right font-mono font-bold tabular-nums">{formatPaise(employee.monthlySalaryPaise)}</td>
                     <td className={clsx('px-3 py-3 text-right font-mono font-bold tabular-nums', employee.advanceOutstandingPaise > 0 ? 'text-rose-600' : 'text-gray-400')}>{employee.advanceOutstandingPaise > 0 ? formatPaise(employee.advanceOutstandingPaise) : '—'}</td>
                     <td className="px-3 py-3">
@@ -175,6 +185,7 @@ export default function SalariesPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-bold text-neutral-900">{employee.name}</p>
+                      {isAll && <p className="text-[11px] font-bold text-neutral-900">{employee.branchName}</p>}
                       <p className="text-[11px] text-gray-500">
                         {employee.role ? `${employee.role} · ` : ''}
                         <span className="font-mono">{formatPaise(employee.monthlySalaryPaise)}</span> a month · Joined {formatDay(employee.startedOn)}
@@ -201,6 +212,7 @@ export default function SalariesPage() {
                 <li key={employee.id}>
                   <button type="button" disabled={!canManage} onClick={() => setEmployeeDialog({ mode: 'edit', employee })} className="rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:pointer-events-none">
                     {employee.name}
+                    {isAll && ` · ${employee.branchName}`}
                     {employee.advanceOutstandingPaise > 0 && <span className="ml-1.5 font-mono text-rose-600">owes {formatPaise(employee.advanceOutstandingPaise)}</span>}
                   </button>
                 </li>
@@ -228,6 +240,7 @@ export default function SalariesPage() {
                     <p className={clsx('text-sm font-bold text-neutral-900', reversed && 'line-through decoration-gray-400')}>
                       {payment.employeeName} · {KIND_LABEL[payment.kind]}
                     </p>
+                    {isAll && <p className="text-[11px] font-bold text-neutral-900">{branchOf.get(payment.employeeId)}</p>}
                     <p className="text-[11px] text-gray-500">
                       {formatDay(payment.paidOn)} · from {payment.accountName}
                       {payment.advanceDeductedPaise > 0 && ` · ${formatPaise(payment.advanceDeductedPaise)} advance taken back`}
@@ -254,14 +267,14 @@ export default function SalariesPage() {
       <PayDialog state={payDialog} month={month} accounts={accounts} today={today} onClose={() => setPayDialog(null)} />
       <ReasonDialog
         open={cancelPayment != null}
-        title="Cancel payment"
+        title={`Cancel ${branch?.name ?? ''} payment`}
         saving={reverse.isPending}
         onClose={() => setCancelPayment(null)}
         onSubmit={async (reason) => {
           if (!cancelPayment) return;
           try {
             await reverse.mutateAsync({ id: cancelPayment.id, reason });
-            toast('Payment cancelled. The money is back in the account.');
+            toast(`Payment cancelled. The money is back in the ${branch?.name} account.`);
             setCancelPayment(null);
           } catch (error) {
             toast(messageOf(error), 'error');
@@ -274,7 +287,9 @@ export default function SalariesPage() {
               {cancelPayment.employeeName} · {KIND_LABEL[cancelPayment.kind]}
             </p>
             <p className="mt-1 font-mono text-base font-bold">{formatPaise(cancelPayment.paidPaise)}</p>
-            <p className="mt-1 text-gray-500">The money returns to {cancelPayment.accountName}.</p>
+            <p className="mt-1 text-gray-500">
+              The money returns to {branch?.name}’s {cancelPayment.accountName}.
+            </p>
           </div>
         )}
       </ReasonDialog>

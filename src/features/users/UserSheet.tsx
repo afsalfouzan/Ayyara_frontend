@@ -4,25 +4,25 @@ import { z } from 'zod';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { controlClass, FormField, Select, Switch } from '@/components/ui/controls';
+import { controlClass, FormField, Switch } from '@/components/ui/controls';
 import { ErrorState } from '@/components/ui/DataState';
 import { Sheet } from '@/components/ui/Sheet';
 import { toast } from '@/components/ui/Toast';
 import { useSession } from '@/features/auth/session';
+import { useBranch, useUnsaved } from '@/features/branches/useBranch';
 import { fieldErrorsOf, generateTemporaryPassword, messageOf } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
+import { COMBINED_ONLY } from '@/lib/permissions';
+import { AccessEditor, type AccessBranch } from './AccessEditor';
 import {
   useCreateUser,
-  usePermissionCatalog,
   useResetPassword,
   useRoles,
   useUpdateUser,
   useUser,
-  type Override,
-  type Role,
+  type UserAccess,
   type UserDetail,
 } from './api';
-import { OverrideEditor } from './PermissionEditor';
 
 const passwordRule = z
   .string()
@@ -52,18 +52,19 @@ export function UserSheet({ mode, onClose }: { mode: Mode | null; onClose: () =>
   );
 }
 
-function RoleSelect({ id, roles, value, onChange, disabled }: { id: string; roles: Role[]; value: number | null; onChange: (value: number | null) => void; disabled?: boolean }) {
-  return (
-    <Select id={id} className="w-full" value={value ?? ''} disabled={disabled} onChange={(event) => onChange(event.target.value ? Number(event.target.value) : null)}>
-      <option value="">No role (overrides only)</option>
-      {roles.map((role) => (
-        <option key={role.id} value={role.id}>
-          {role.name}
-        </option>
-      ))}
-    </Select>
-  );
+/** What is sent: within one branch, the pages that belong to no branch are left out. */
+function toSend(access: UserAccess): UserAccess {
+  if (access.kind === 'all') return access;
+  return { kind: 'branches', branches: access.branches.map((item) => ({ ...item, overrides: item.overrides.filter((override) => !COMBINED_ONLY.has(override.permission)) })) };
 }
+
+/** The same access gives the same text, whatever order its exceptions are in. */
+function textOf(access: UserAccess) {
+  const one = (item: { roleId: number | null; overrides: { permission: string; effect: string }[] }) => [item.roleId, item.overrides.map((o) => `${o.permission}:${o.effect}`).sort()];
+  return JSON.stringify(access.kind === 'all' ? ['all', one(access)] : ['branches', [...access.branches].sort((a, b) => a.branchId - b.branchId).map((item) => [item.branchId, one(item)])]);
+}
+
+const noBranchChosen = (access: UserAccess) => access.kind === 'branches' && access.branches.length === 0;
 
 function TemporaryPasswordField({ value, onChange, error }: { value: string; onChange: (value: string) => void; error?: string }) {
   return (
@@ -82,9 +83,14 @@ function TemporaryPasswordField({ value, onChange, error }: { value: string; onC
 function CreateUserForm({ onDone }: { onDone: () => void }) {
   const roles = useRoles();
   const createUser = useCreateUser();
-  const [roleId, setRoleId] = useState<number | null>(null);
+  const { branch, branches } = useBranch();
+  // Starts with the least: one branch (the one open now) and no role.
+  const [startingBranch] = useState(() => branch?.id ?? branches.find((item) => item.isMain)?.id ?? branches[0]?.id);
+  const [access, setAccess] = useState<UserAccess>(() => ({ kind: 'branches', branches: startingBranch ? [{ branchId: startingBranch, roleId: null, overrides: [] }] : [] }));
   const [password, setPassword] = useState(generateTemporaryPassword);
+  const [typed, setTyped] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  useUnsaved(typed);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -95,9 +101,13 @@ function CreateUserForm({ onDone }: { onDone: () => void }) {
       setErrors(Object.fromEntries(Object.entries(fieldErrors).map(([key, messages]) => [key, messages?.[0] ?? ''])));
       return;
     }
+    if (noBranchChosen(access)) {
+      setErrors({ access: 'Choose at least one branch' });
+      return;
+    }
     setErrors({});
     try {
-      await createUser.mutateAsync({ ...parsed.data, roleId });
+      await createUser.mutateAsync({ ...parsed.data, access: toSend(access) });
       toast(`${parsed.data.name} has been added`);
       onDone();
     } catch (error) {
@@ -108,16 +118,26 @@ function CreateUserForm({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-5">
+    <form onSubmit={handleSubmit} onChange={() => setTyped(true)} noValidate className="space-y-5">
       <FormField label="Full name" htmlFor="name" error={errors.name}>
         <input id="name" name="name" className={`${controlClass} w-full`} autoComplete="off" />
       </FormField>
       <FormField label="Email" htmlFor="email" error={errors.email}>
         <input id="email" name="email" type="email" className={`${controlClass} w-full`} autoComplete="off" />
       </FormField>
-      <FormField label="Role" htmlFor="roleId" error={errors.roleId} hint="Fine-tune individual permissions after creating the user.">
-        <RoleSelect id="roleId" roles={roles.data ?? []} value={roleId} onChange={setRoleId} />
-      </FormField>
+      <section>
+        <h3 className="mb-2 text-xs font-semibold text-neutral-700">Access</h3>
+        <AccessEditor
+          value={access}
+          onChange={(next) => {
+            setAccess(next);
+            setTyped(true);
+          }}
+          roles={roles.data ?? []}
+          branches={branches}
+        />
+        {errors.access && <p className="mt-1.5 text-xs text-danger">{errors.access}</p>}
+      </section>
       <TemporaryPasswordField value={password} onChange={setPassword} error={errors.temporaryPassword} />
       <div className="flex justify-end gap-2 border-t border-border pt-5">
         <Button variant="secondary" onClick={onDone}>
@@ -142,13 +162,12 @@ function EditUser({ id, onDone }: { id: number; onDone: () => void }) {
 function EditUserForm({ user, onDone }: { user: UserDetail; onDone: () => void }) {
   const { user: me } = useSession();
   const roles = useRoles();
-  const catalog = usePermissionCatalog();
+  const { branches } = useBranch();
   const updateUser = useUpdateUser(user.id);
   const resetPassword = useResetPassword(user.id);
 
   const [name, setName] = useState(user.name);
-  const [roleId, setRoleId] = useState(user.roleId);
-  const [overrides, setOverrides] = useState<Override[]>(user.overrides);
+  const [access, setAccess] = useState<UserAccess>(user.access);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [tempPassword, setTempPassword] = useState(generateTemporaryPassword);
@@ -156,14 +175,21 @@ function EditUserForm({ user, onDone }: { user: UserDetail; onDone: () => void }
 
   const isSelf = me?.id === user.id;
   const locked = user.isOwner || isSelf;
-  const rolePermissions = roles.data?.find((role) => role.id === roleId)?.permissions ?? [];
+  // A closed branch they still have is not in everyone's list of branches.
+  const choices: AccessBranch[] = [...branches, ...user.branches.filter((item) => !branches.some((branch) => branch.id === item.branchId)).map((item) => ({ id: item.branchId, name: item.branchName, isActive: false }))];
+  const accessChanged = !locked && textOf(access) !== textOf(user.access);
+  useUnsaved(name !== user.name || accessChanged);
 
   async function save() {
+    if (accessChanged && noBranchChosen(access)) {
+      setErrors({ access: 'Choose at least one branch' });
+      return;
+    }
+    const change = { ...(name !== user.name ? { name } : {}), ...(accessChanged ? { access: toSend(access) } : {}) };
+    if (Object.keys(change).length === 0) return onDone();
+    setErrors({});
     try {
-      await updateUser.mutateAsync({
-        name: name !== user.name ? name : undefined,
-        ...(locked ? {} : { roleId, overrides }),
-      });
+      await updateUser.mutateAsync(change);
       toast('Changes saved');
       onDone();
     } catch (error) {
@@ -227,21 +253,10 @@ function EditUserForm({ user, onDone }: { user: UserDetail; onDone: () => void }
       ) : isSelf ? (
         <p className="rounded-lg border border-border bg-surface-muted p-4 text-sm text-fg-muted">You can’t change your own role or permissions. Ask the owner if you need different access.</p>
       ) : (
-        <section className="space-y-4">
-          <FormField label="Role" htmlFor="edit-role" error={errors.roleId}>
-            <RoleSelect id="edit-role" roles={roles.data ?? []} value={roleId} onChange={setRoleId} />
-          </FormField>
-          <div>
-            <h3 className="text-sm font-medium text-fg">Individual permissions</h3>
-            <p className="mt-0.5 mb-4 text-xs text-fg-muted">
-              “Role” follows the selected role. Use Grant or Deny for exceptions for this person only.
-            </p>
-            {catalog.data ? (
-              <OverrideEditor groups={catalog.data} rolePermissions={rolePermissions} value={overrides} onChange={setOverrides} />
-            ) : (
-              <div className="h-40 animate-pulse rounded-lg bg-surface-muted" />
-            )}
-          </div>
+        <section>
+          <h3 className="mb-2 text-xs font-semibold text-neutral-700">Access</h3>
+          <AccessEditor value={access} onChange={setAccess} roles={roles.data ?? []} branches={choices} />
+          {errors.access && <p className="mt-1.5 text-xs text-danger">{errors.access}</p>}
         </section>
       )}
 

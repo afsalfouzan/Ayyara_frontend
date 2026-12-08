@@ -54,6 +54,7 @@ export type Position = {
 export type ProfitDay = ProfitAmounts & Position & { date: string };
 export type Investment = {
   id: number;
+  branchId: number;
   entryDate: string;
   amountPaise: number;
   description: string;
@@ -75,6 +76,8 @@ export type ProfitOverview = {
   /** Newest day first. */
   days: ProfitDay[];
   investments: Investment[];
+  /** Each branch in view, for the same dates; they add up to the figures above. */
+  byBranch: { branchId: number; name: string; position: Position; rangeTotals: ProfitAmounts }[];
 };
 
 export const COST_LINES: { key: keyof ProfitAmounts; label: string }[] = [

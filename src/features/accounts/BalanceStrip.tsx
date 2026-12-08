@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import { Banknote, ChevronRight, Landmark } from 'lucide-react';
 import { Link } from 'react-router';
-import { useBranch } from '@/features/branches/useBranch';
+import { useBranch, useSeveralBranches } from '@/features/branches/useBranch';
 import { formatPaise } from '@/lib/money';
 import { useOverview } from './api';
 
@@ -15,6 +15,7 @@ const NO_RANGE = { from: '', to: '' };
 export function BalanceStrip() {
   const overview = useOverview(NO_RANGE);
   const { isAll } = useBranch();
+  const several = useSeveralBranches();
   if (overview.isPending) return <div className="h-24 animate-pulse rounded-2xl bg-gray-200/60" />;
   // The dashboard is still useful without this card, so a failure here stays quiet.
   if (overview.error) return null;
@@ -30,7 +31,7 @@ export function BalanceStrip() {
           <p className={clsx('mt-1 font-mono text-2xl font-bold tabular-nums lg:text-3xl', totalBalancePaise < 0 ? 'text-rose-600' : 'text-neutral-900')}>{formatPaise(totalBalancePaise)}</p>
           {razorpay?.configured && razorpay.onTheWayPaise > 0 && (
             <p className="mt-0.5 text-[11px] text-blue-700">
-              + <span className="font-mono font-bold">{formatPaise(razorpay.onTheWayPaise)}</span> on the way from Razorpay
+              + <span className="font-mono font-bold">{formatPaise(razorpay.onTheWayPaise)}</span> on the way from Razorpay{several && ' (whole business)'}
             </p>
           )}
         </div>

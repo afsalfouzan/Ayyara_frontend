@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { NavLink } from 'react-router';
-import { navigation } from '@/app/navigation';
+import { canOpen, navigation } from '@/app/navigation';
 import { useSession } from '@/features/auth/session';
 
 /** Navigation list shared by the desktop sidebar and the mobile drawer. */
@@ -11,7 +11,7 @@ export function SidebarNav({ collapsed = false, onNavigate }: { collapsed?: bool
     <nav aria-label="Main" className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
       {navigation.map((group) => {
         // Hiding items is a convenience only — every page and API call is permission-checked server-side.
-        const items = group.items.filter((item) => (item.ownerOnly ? Boolean(user?.isOwner) : can(item.permission)));
+        const items = group.items.filter((item) => canOpen(item, user, can));
         if (items.length === 0) return null;
         return (
           <div key={group.label} className="mb-5 last:mb-0">

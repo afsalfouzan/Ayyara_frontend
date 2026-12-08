@@ -5,6 +5,7 @@ import { controlClass, FormField, Select } from '@/components/ui/controls';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Modal } from '@/components/ui/Modal';
 import { toast } from '@/components/ui/Toast';
+import { useBranch, useUnsaved } from '@/features/branches/useBranch';
 import { istToday } from '@/lib/dates';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
 import { formatPaise, paiseToInput } from '@/lib/money';
@@ -17,8 +18,9 @@ export type EmployeeDialogState = { mode: 'create' } | { mode: 'edit'; employee:
 
 export function EmployeeDialog({ state, onClose }: { state: EmployeeDialogState; onClose: () => void }) {
   const employee = state?.mode === 'edit' ? state.employee : null;
+  const here = useBranch().branch?.name ?? '';
   return (
-    <Modal size="md" open={state != null} onClose={onClose} title={employee ? `Edit ${employee.name}` : 'Add employee'}>
+    <Modal size="md" open={state != null} onClose={onClose} title={employee ? `Edit ${employee.name} · ${here}` : `Add ${here} employee`}>
       {state && <EmployeeForm key={employee?.id ?? 'new'} employee={employee} onDone={onClose} />}
     </Modal>
   );
@@ -27,6 +29,8 @@ export function EmployeeDialog({ state, onClose }: { state: EmployeeDialogState;
 function EmployeeForm({ employee, onDone }: { employee: Employee | null; onDone: () => void }) {
   const create = useCreateEmployee();
   const update = useUpdateEmployee();
+  const [typed, setTyped] = useState(false);
+  useUnsaved(typed);
   const [name, setName] = useState(employee?.name ?? '');
   const [role, setRole] = useState(employee?.role ?? '');
   const [phone, setPhone] = useState(employee?.phone ?? '');
@@ -67,7 +71,7 @@ function EmployeeForm({ employee, onDone }: { employee: Employee | null; onDone:
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
+    <form onSubmit={submit} onChange={() => setTyped(true)} className="space-y-4" noValidate>
       <FormField label="Name" htmlFor="employee-name" error={errors.name}>
         <input id="employee-name" autoFocus={!employee} className={`${controlClass} w-full`} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
       </FormField>
@@ -114,8 +118,9 @@ const PAY_HELP: Record<SalaryKind, string> = {
 };
 
 export function PayDialog({ state, month, accounts, today, onClose }: { state: PayDialogState; month: string; accounts: PayAccount[]; today: string; onClose: () => void }) {
+  const here = useBranch().branch?.name ?? '';
   return (
-    <Modal size="md" open={state != null} onClose={onClose} title={state ? `${PAY_TITLE[state.kind]} · ${state.employee.name}` : ''} description={state ? PAY_HELP[state.kind] : undefined}>
+    <Modal size="md" open={state != null} onClose={onClose} title={state ? `${PAY_TITLE[state.kind]} · ${state.employee.name} · ${here}` : ''} description={state ? PAY_HELP[state.kind] : undefined}>
       {state && <PayForm key={`${state.kind}-${state.employee.id}-${month}`} state={state} month={month} accounts={accounts} today={today} onDone={onClose} />}
     </Modal>
   );
@@ -123,6 +128,7 @@ export function PayDialog({ state, month, accounts, today, onClose }: { state: P
 
 function PayForm({ state, month, accounts, today, onDone }: { state: NonNullable<PayDialogState>; month: string; accounts: PayAccount[]; today: string; onDone: () => void }) {
   const pay = usePaySalary();
+  const here = useBranch().branch?.name ?? '';
   const { kind, employee } = state;
   const active = accounts.filter((a) => a.isActive);
   const isSalary = kind === 'salary';
@@ -143,6 +149,8 @@ function PayForm({ state, month, accounts, today, onDone }: { state: NonNullable
   const gross = 'paise' in parsed ? parsed.paise : 0;
   const deducted = 'paise' in parsedDeduct ? parsedDeduct.paise : 0;
   const toPay = Math.max(0, gross - deducted);
+  const [typed, setTyped] = useState(false);
+  useUnsaved(typed);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -174,7 +182,7 @@ function PayForm({ state, month, accounts, today, onDone }: { state: NonNullable
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
+    <form onSubmit={submit} onChange={() => setTyped(true)} className="space-y-4" noValidate>
       {isSalary && (
         <p className="rounded-xl bg-gray-50 px-3 py-2.5 text-xs font-medium text-gray-600">
           Salary for <strong className="font-bold text-neutral-900">{monthName(month)}</strong>
@@ -190,7 +198,7 @@ function PayForm({ state, month, accounts, today, onDone }: { state: NonNullable
       )}
       {!isSalary && kind === 'advance' && outstanding > 0 && <p className="text-xs text-gray-500">Already owes {formatPaise(outstanding)} from earlier advances.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField label="Pay from" htmlFor="pay-account" error={errors.accountId}>
+        <FormField label={`Pay from ${here}`} htmlFor="pay-account" error={errors.accountId}>
           <Select id="pay-account" className="w-full" value={accountId ?? ''} onChange={(event) => setAccountId(Number(event.target.value))}>
             {active.map((a) => (
               <option key={a.id} value={a.id}>
@@ -221,7 +229,7 @@ function PayForm({ state, month, accounts, today, onDone }: { state: NonNullable
           </dl>
         )}
         <div className="flex items-center justify-between gap-3">
-          <p className="text-[11px] font-bold tracking-wide text-gray-500 uppercase">{account ? `Leaves ${account.name}` : 'To pay now'}</p>
+          <p className="text-[11px] font-bold tracking-wide text-gray-500 uppercase">{account ? `Leaves ${here}’s ${account.name}` : 'To pay now'}</p>
           <p className="font-mono text-xl font-bold tabular-nums">{formatPaise(toPay)}</p>
         </div>
       </div>
@@ -236,7 +244,7 @@ function PayForm({ state, month, accounts, today, onDone }: { state: NonNullable
       </div>
       <ConfirmDialog
         open={confirming}
-        title={isSalary ? `Pay ${formatPaise(toPay)} to ${employee.name}?` : `Give ${formatPaise(toPay)} ${kind} to ${employee.name}?`}
+        title={isSalary ? `Pay ${formatPaise(toPay)} from ${here} to ${employee.name}?` : `Give ${formatPaise(toPay)} ${kind} from ${here} to ${employee.name}?`}
         tone="primary"
         confirmLabel={isSalary ? 'Yes, pay' : `Yes, give ${kind}`}
         loading={pay.isPending}

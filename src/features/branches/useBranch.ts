@@ -85,6 +85,24 @@ export function useBranch() {
   };
 }
 
+/**
+ * Whether the business has more than one open branch, for wording such as "every branch".
+ * Someone with chosen branches is not told how many there are, so for them it is assumed.
+ */
+export function useSeveralBranches() {
+  const { user } = useSession();
+  return Boolean(user) && (!user!.isCombined || openBranches(user!).length > 1);
+}
+
+/** The signed-in person's role in a branch, or null where it isn't known. Never another branch's role. */
+export function roleIn(user: SessionUser, branch: Branch | null): string | null {
+  if (user.isOwner || user.isCombined || !branch) return user.role;
+  if (branch.roleName !== undefined) return branch.roleName ?? 'No role';
+  // `role` is the one held in the main branch, or the first open one.
+  const home = openBranches(user).find((item) => item.isMain) ?? openBranches(user)[0];
+  return home?.id === branch.id ? user.role : null;
+}
+
 /** A form with unsaved entries calls this, so that switching branch asks first. */
 export function useUnsaved(dirty: boolean) {
   useEffect(() => (dirty ? registerUnsaved() : undefined), [dirty]);

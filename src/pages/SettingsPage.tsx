@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Panel, PanelHeader } from '@/components/ui/Panel';
 import { useSession } from '@/features/auth/session';
+import { useSeveralBranches } from '@/features/branches/useBranch';
 import { useRazorpaySettings } from '@/features/settings/razorpay';
 import { RazorpayDialog } from '@/features/settings/RazorpayDialog';
 
@@ -13,10 +14,11 @@ export default function SettingsPage() {
   const isOwner = Boolean(user?.isOwner);
   const razorpay = useRazorpaySettings(isOwner);
   const [open, setOpen] = useState(false);
+  const several = useSeveralBranches();
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" description="Store configuration." />
+      <PageHeader title="Settings" description={several ? 'Store configuration, for all branches.' : 'Store configuration.'} />
       <Panel>
         <PanelHeader title="Online payments" description="Razorpay account used for checkout and refunds." />
         <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">

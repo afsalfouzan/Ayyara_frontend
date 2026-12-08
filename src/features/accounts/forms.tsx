@@ -7,10 +7,14 @@ import { controlClass, FormField, Select, Switch } from '@/components/ui/control
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Modal } from '@/components/ui/Modal';
 import { toast } from '@/components/ui/Toast';
+import { useBranch, useSeveralBranches, useUnsaved } from '@/features/branches/useBranch';
 import { formatDay } from '@/lib/dates';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
 import { formatPaise, paiseToInput, parseRupees } from '@/lib/money';
-import { CATEGORY_LABEL, useAddEntry, useCreateAccount, useMatchBalance, useReverseEntry, useTransfer, useUpdateAccount, type Account, type Entry } from './api';
+import { CATEGORY_LABEL, useAddEntry, useAllAccounts, useCreateAccount, useMatchBalance, useReverseEntry, useTransfer, useUpdateAccount, type Account, type Entry } from './api';
+
+/** The name of the branch this tab saves in. */
+const useHere = () => useBranch().branch?.name ?? '';
 
 /** Rupee amount field with a ₹ prefix. Keeps what the user typed; parse with `parseRupees`. */
 export function AmountInput({ id, value, onChange, autoFocus, large, allowNegative }: { id: string; value: string; onChange: (value: string) => void; autoFocus?: boolean; large?: boolean; allowNegative?: boolean }) {
@@ -56,7 +60,8 @@ export function readAmount(input: string, { allowZero = false } = {}): { paise: 
   return { paise };
 }
 
-function AccountSelect({ id, accounts, value, onChange, exclude }: { id: string; accounts: Account[]; value: number | null; onChange: (id: number) => void; exclude?: number | null }) {
+/** `homeBranch`: when given, an account of any other branch is listed with that branch's name first. */
+function AccountSelect({ id, accounts, value, onChange, exclude, homeBranch }: { id: string; accounts: Account[]; value: number | null; onChange: (id: number) => void; exclude?: number | null; homeBranch?: number }) {
   return (
     <Select id={id} className="w-full" value={value ?? ''} onChange={(event) => onChange(Number(event.target.value))}>
       {value == null && <option value="">Choose an account…</option>}
@@ -64,6 +69,7 @@ function AccountSelect({ id, accounts, value, onChange, exclude }: { id: string;
         .filter((account) => account.isActive && account.id !== exclude)
         .map((account) => (
           <option key={account.id} value={account.id}>
+            {homeBranch !== undefined && account.branchId !== homeBranch ? `${account.branchName} · ` : ''}
             {account.name} · {formatPaise(account.balancePaise)}
           </option>
         ))}
@@ -104,8 +110,9 @@ export type EntryDialogState = { direction: 'in' | 'out'; accountId: number | nu
 
 export function EntryDialog({ state, accounts, categories, today, onClose }: { state: EntryDialogState; accounts: Account[]; categories: { expense: string[]; income: string[] }; today: string; onClose: () => void }) {
   const out = state?.direction === 'out';
+  const here = useHere();
   return (
-    <Modal size="md" open={state != null} onClose={onClose} title={out ? 'Money out' : 'Money in'} description={out ? 'An expense paid from one of your accounts.' : 'Money received that isn’t from an order.'}>
+    <Modal size="md" open={state != null} onClose={onClose} title={`${out ? 'Money out' : 'Money in'} · ${here}`} description={out ? `An expense paid from one of ${here}’s accounts.` : `Money received in ${here} that isn’t from an order.`}>
       {state && <EntryForm key={`${state.direction}-${state.accountId}`} state={state} accounts={accounts} categories={categories} today={today} onDone={onClose} />}
     </Modal>
   );
@@ -113,6 +120,7 @@ export function EntryDialog({ state, accounts, categories, today, onClose }: { s
 
 function EntryForm({ state, accounts, categories, today, onDone }: { state: NonNullable<EntryDialogState>; accounts: Account[]; categories: { expense: string[]; income: string[] }; today: string; onDone: () => void }) {
   const add = useAddEntry();
+  const here = useHere();
   const out = state.direction === 'out';
   const [requestId] = useState(() => crypto.randomUUID());
   const [accountId, setAccountId] = useState<number | null>(state.accountId ?? accounts.find((a) => a.isActive)?.id ?? null);
@@ -125,6 +133,7 @@ function EntryForm({ state, accounts, categories, today, onDone }: { state: NonN
   const account = accounts.find((a) => a.id === accountId);
   const parsed = readAmount(amount);
   const signed = 'paise' in parsed ? (out ? -parsed.paise : parsed.paise) : 0;
+  useUnsaved(Boolean(amount || category || description.trim()));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -144,7 +153,7 @@ function EntryForm({ state, accounts, categories, today, onDone }: { state: NonN
     if (!account || 'error' in parsed) return;
     try {
       await add.mutateAsync({ requestId, accountId: account.id, direction: state.direction, amountPaise: parsed.paise, entryDate, category, description: description.trim() });
-      toast(`${formatPaise(parsed.paise)} ${out ? 'paid from' : 'added to'} ${account.name}`);
+      toast(`${formatPaise(parsed.paise)} ${out ? 'paid from' : 'added to'} ${here}’s ${account.name}`);
       onDone();
     } catch (error) {
       const fields = fieldErrorsOf(error);
@@ -158,7 +167,7 @@ function EntryForm({ state, accounts, categories, today, onDone }: { state: NonN
       <FormField label="Amount" htmlFor="entry-amount" error={errors.amountPaise}>
         <AmountInput id="entry-amount" value={amount} onChange={setAmount} autoFocus large />
       </FormField>
-      <FormField label={out ? 'Paid from' : 'Received in'} htmlFor="entry-account" error={errors.accountId}>
+      <FormField label={out ? `Pay from ${here}` : `Receive in ${here}`} htmlFor="entry-account" error={errors.accountId}>
         <AccountSelect id="entry-account" accounts={accounts} value={accountId} onChange={setAccountId} />
       </FormField>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -183,7 +192,7 @@ function EntryForm({ state, accounts, categories, today, onDone }: { state: NonN
       <Actions onCancel={onDone} saving={add.isPending} label={out ? 'Save money out' : 'Save money in'} />
       <ConfirmDialog
         open={confirming}
-        title={account && 'paise' in parsed ? `${out ? 'Take' : 'Add'} ${formatPaise(parsed.paise)} ${out ? 'out of' : 'to'} ${account.name}?` : ''}
+        title={account && 'paise' in parsed ? `${out ? 'Take' : 'Add'} ${formatPaise(parsed.paise)} ${out ? 'out of' : 'to'} ${here}’s ${account.name}?` : ''}
         tone="primary"
         confirmLabel={out ? 'Yes, save money out' : 'Yes, save money in'}
         loading={add.isPending}
@@ -214,8 +223,9 @@ export type TransferDialogState = { fromAccountId: number | null; toAccountId: n
 export function TransferDialog({ state, accounts, today, onClose }: { state: TransferDialogState; accounts: Account[]; today: string; onClose: () => void }) {
   const from = accounts.find((a) => a.id === state?.fromAccountId);
   const deposit = from?.kind === 'cash';
+  const here = useHere();
   return (
-    <Modal size="md" open={state != null} onClose={onClose} title={deposit ? 'Deposit cash to bank' : 'Transfer between accounts'} description={deposit ? 'Record cash you have paid into the bank.' : 'Move money from one of your accounts to another.'}>
+    <Modal size="md" open={state != null} onClose={onClose} title={`${deposit ? 'Deposit cash to bank' : 'Transfer money'} · ${here}`} description={deposit ? `Record ${here} cash you have paid into the bank.` : `Move money out of one of ${here}’s accounts.`}>
       {state && <TransferForm key={`${state.fromAccountId}-${state.toAccountId}`} state={state} accounts={accounts} today={today} onDone={onClose} />}
     </Modal>
   );
@@ -223,7 +233,13 @@ export function TransferDialog({ state, accounts, today, onClose }: { state: Tra
 
 function TransferForm({ state, accounts, today, onDone }: { state: NonNullable<TransferDialogState>; accounts: Account[]; today: string; onDone: () => void }) {
   const move = useTransfer();
+  const { branch, branches, canSeeAll } = useBranch();
+  const here = branch?.name ?? '';
   const active = accounts.filter((a) => a.isActive);
+  // Money may go to another branch's account only with access to all branches.
+  const openElsewhere = new Set(branches.filter((item) => item.isActive && item.id !== branch?.id).map((item) => item.id));
+  const everyAccount = useAllAccounts(canSeeAll && openElsewhere.size > 0);
+  const destinations = [...accounts, ...(everyAccount.data ?? []).filter((a) => openElsewhere.has(a.branchId))];
   const [requestId] = useState(() => crypto.randomUUID());
   const [fromId, setFromId] = useState<number | null>(state.fromAccountId ?? active[0]?.id ?? null);
   const [toId, setToId] = useState<number | null>(state.toAccountId ?? active.find((a) => a.id !== (state.fromAccountId ?? active[0]?.id))?.id ?? null);
@@ -233,7 +249,10 @@ function TransferForm({ state, accounts, today, onDone }: { state: NonNullable<T
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
   const from = accounts.find((a) => a.id === fromId);
-  const to = accounts.find((a) => a.id === toId);
+  const to = destinations.find((a) => a.id === toId);
+  const toOtherBranch = Boolean(to && to.branchId !== branch?.id);
+  const toName = to ? (toOtherBranch ? `${to.branchName}’s ${to.name}` : to.name) : '';
+  useUnsaved(Boolean(amount || note.trim()));
   const parsed = readAmount(amount);
   const paise = 'paise' in parsed ? parsed.paise : 0;
   const earliest = [from?.openingDate, to?.openingDate].filter(Boolean).sort().at(-1);
@@ -256,7 +275,7 @@ function TransferForm({ state, accounts, today, onDone }: { state: NonNullable<T
     if (!from || !to || 'error' in parsed) return;
     try {
       await move.mutateAsync({ requestId, fromAccountId: from.id, toAccountId: to.id, amountPaise: parsed.paise, entryDate, note: note.trim() });
-      toast(`${formatPaise(parsed.paise)} moved from ${from.name} to ${to.name}`);
+      toast(`${formatPaise(parsed.paise)} moved from ${here}’s ${from.name} to ${toName}`);
       onDone();
     } catch (error) {
       const fields = fieldErrorsOf(error);
@@ -276,11 +295,11 @@ function TransferForm({ state, accounts, today, onDone }: { state: NonNullable<T
         )}
       </FormField>
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField label="From" htmlFor="transfer-from" error={errors.fromAccountId}>
+        <FormField label={`From ${here}`} htmlFor="transfer-from" error={errors.fromAccountId}>
           <AccountSelect id="transfer-from" accounts={accounts} value={fromId} onChange={setFromId} />
         </FormField>
         <FormField label="To" htmlFor="transfer-to" error={errors.toAccountId}>
-          <AccountSelect id="transfer-to" accounts={accounts} value={toId} onChange={setToId} exclude={fromId} />
+          <AccountSelect id="transfer-to" accounts={destinations} value={toId} onChange={setToId} exclude={fromId} homeBranch={branch?.id} />
         </FormField>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -294,13 +313,13 @@ function TransferForm({ state, accounts, today, onDone }: { state: NonNullable<T
       {from && to && from.id !== to.id && paise > 0 && (
         <div className="space-y-2">
           <BalancePreview label={from.name} before={from.balancePaise} after={from.balancePaise - paise} />
-          <BalancePreview label={to.name} before={to.balancePaise} after={to.balancePaise + paise} />
+          <BalancePreview label={toName} before={to.balancePaise} after={to.balancePaise + paise} />
         </div>
       )}
       <Actions onCancel={onDone} saving={move.isPending} label={from?.kind === 'cash' ? 'Save deposit' : 'Save transfer'} />
       <ConfirmDialog
         open={confirming}
-        title={from && to ? `Move ${formatPaise(paise)} from ${from.name} to ${to.name}?` : ''}
+        title={from && to ? `Move ${formatPaise(paise)} from ${here}’s ${from.name} to ${toName}?` : ''}
         tone="primary"
         confirmLabel={from?.kind === 'cash' ? 'Yes, save deposit' : 'Yes, save transfer'}
         loading={move.isPending}
@@ -314,8 +333,13 @@ function TransferForm({ state, accounts, today, onDone }: { state: NonNullable<T
                 {from.name}: {formatPaise(from.balancePaise)} → {formatPaise(from.balancePaise - paise)}
               </p>
               <p className="font-medium text-fg">
-                {to.name}: {formatPaise(to.balancePaise)} → {formatPaise(to.balancePaise + paise)}
+                {toName}: {formatPaise(to.balancePaise)} → {formatPaise(to.balancePaise + paise)}
               </p>
+              {toOtherBranch && (
+                <p className="mt-2 font-medium text-fg">
+                  This is a transfer between branches: the money leaves {here} and goes to {to.branchName}.
+                </p>
+              )}
               <p className="mt-2">Check the direction: the money leaves {from.name}. To undo it later you have to cancel the entry with a reason.</p>
             </>
           )
@@ -329,8 +353,9 @@ function TransferForm({ state, accounts, today, onDone }: { state: NonNullable<T
 
 export function MatchDialog({ account, onClose }: { account: Account | null; onClose: () => void }) {
   const cash = account?.kind === 'cash';
+  const here = useHere();
   return (
-    <Modal size="md" open={account != null} onClose={onClose} title={cash ? 'Count the cash' : 'Match with bank'} description={cash ? 'Check the cash box against what the software shows.' : 'Check this balance against your bank app or passbook.'}>
+    <Modal size="md" open={account != null} onClose={onClose} title={`${cash ? 'Count the cash' : 'Match with bank'} · ${here}`} description={cash ? 'Check the cash box against what the software shows.' : 'Check this balance against your bank app or passbook.'}>
       {account && <MatchForm key={account.id} account={account} onDone={onClose} />}
     </Modal>
   );
@@ -338,6 +363,7 @@ export function MatchDialog({ account, onClose }: { account: Account | null; onC
 
 function MatchForm({ account, onDone }: { account: Account; onDone: () => void }) {
   const match = useMatchBalance();
+  const here = useHere();
   const cash = account.kind === 'cash';
   const [requestId] = useState(() => crypto.randomUUID());
   const [actual, setActual] = useState('');
@@ -346,6 +372,7 @@ function MatchForm({ account, onDone }: { account: Account; onDone: () => void }
   const [confirming, setConfirming] = useState(false);
   const actualPaise = readSigned(actual);
   const difference = actualPaise == null ? null : actualPaise - account.balancePaise;
+  useUnsaved(Boolean(actual || note.trim()));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -361,7 +388,7 @@ function MatchForm({ account, onDone }: { account: Account; onDone: () => void }
     if (actualPaise == null) return;
     try {
       const result = await match.mutateAsync({ accountId: account.id, requestId, actualBalancePaise: actualPaise, note: note.trim() });
-      toast(result.matched ? `${account.name} matches. Nothing to correct.` : `${account.name} corrected to ${formatPaise(result.balancePaise)}`);
+      toast(result.matched ? `${here}’s ${account.name} matches. Nothing to correct.` : `${here}’s ${account.name} corrected to ${formatPaise(result.balancePaise)}`);
       onDone();
     } catch (failure) {
       toast(messageOf(failure), 'error');
@@ -401,7 +428,7 @@ function MatchForm({ account, onDone }: { account: Account; onDone: () => void }
       <Actions onCancel={onDone} saving={match.isPending} label={difference ? 'Correct the balance' : 'Check'} />
       <ConfirmDialog
         open={confirming}
-        title={`Correct ${account.name} to ${formatPaise(actualPaise ?? 0)}?`}
+        title={`Correct ${here}’s ${account.name} to ${formatPaise(actualPaise ?? 0)}?`}
         tone="primary"
         confirmLabel="Yes, correct the balance"
         loading={match.isPending}
@@ -436,6 +463,7 @@ export function ReasonDialog({ open, title, children, saving, onSubmit, onClose 
 function ReasonForm({ children, saving, onSubmit, onClose }: { children: ReactNode; saving: boolean; onSubmit: (reason: string) => void; onClose: () => void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
+  useUnsaved(Boolean(reason.trim()));
   return (
     <form
       noValidate
@@ -457,10 +485,11 @@ function ReasonForm({ children, saving, onSubmit, onClose }: { children: ReactNo
 
 export function CancelEntryDialog({ entry, onClose }: { entry: Entry | null; onClose: () => void }) {
   const reverse = useReverseEntry();
+  const here = useHere();
   return (
     <ReasonDialog
       open={entry != null}
-      title="Cancel entry"
+      title={`Cancel ${here} entry`}
       saving={reverse.isPending}
       onClose={onClose}
       onSubmit={async (reason) => {
@@ -495,8 +524,9 @@ export type AccountDialogState = { mode: 'create' } | { mode: 'edit'; account: A
 
 export function AccountDialog({ state, today, onClose }: { state: AccountDialogState; today: string; onClose: () => void }) {
   const editing = state?.mode === 'edit' ? state.account : null;
+  const here = useHere();
   return (
-    <Modal size="md" open={state != null} onClose={onClose} title={editing ? `Edit ${editing.name}` : 'Add bank account'} description={editing ? undefined : 'For a second bank account you want to track here.'}>
+    <Modal size="md" open={state != null} onClose={onClose} title={editing ? `Edit ${editing.name} · ${here}` : `Add bank account · ${here}`} description={editing ? undefined : `For another bank account of ${here}.`}>
       {state && <AccountForm key={editing?.id ?? 'new'} account={editing} today={today} onDone={onClose} />}
     </Modal>
   );
@@ -515,6 +545,10 @@ function AccountForm({ account, today, onDone }: { account: Account | null; toda
   const [receivesOffline, setReceivesOffline] = useState(account?.receivesOffline ?? false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const saving = create.isPending || update.isPending;
+  const here = useHere();
+  const several = useSeveralBranches();
+  const [typed, setTyped] = useState(false);
+  useUnsaved(typed);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -534,10 +568,10 @@ function AccountForm({ account, today, onDone }: { account: Account | null; toda
           ...(receivesOnline && !account.receivesOnline ? { receivesOnline: true as const } : {}),
           ...(receivesOffline && !account.receivesOffline ? { receivesOffline: true as const } : {}),
         });
-        toast(`${body.name} updated`);
+        toast(`${here}’s ${body.name} updated`);
       } else {
         await create.mutateAsync(body);
-        toast(`${body.name} added`);
+        toast(`${body.name} added to ${here}`);
       }
       onDone();
     } catch (error) {
@@ -559,7 +593,7 @@ function AccountForm({ account, today, onDone }: { account: Account | null; toda
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
+    <form onSubmit={submit} onChange={() => setTyped(true)} className="space-y-4" noValidate>
       <FormField label="Account name" htmlFor="account-name" error={errors.name}>
         <input id="account-name" autoFocus={!account} className={`${controlClass} w-full`} maxLength={80} placeholder="e.g. HDFC Current Account" value={name} onChange={(event) => setName(event.target.value)} />
       </FormField>
@@ -589,14 +623,14 @@ function AccountForm({ account, today, onDone }: { account: Account | null; toda
           <label className="flex items-center justify-between gap-3 text-xs">
             <span>
               <span className="font-bold text-neutral-900">Website payments arrive here</span>
-              <span className="block text-gray-500">Razorpay payouts are added to this account.</span>
+              <span className="block text-gray-500">{several ? 'Razorpay pays the whole business into one account.' : 'Razorpay payouts are added to this account.'}</span>
             </span>
             <Switch label="Website payments arrive here" checked={receivesOnline} disabled={account.receivesOnline} onChange={setReceivesOnline} />
           </label>
           <label className="flex items-center justify-between gap-3 text-xs">
             <span>
               <span className="font-bold text-neutral-900">Offline UPI and card payments arrive here</span>
-              <span className="block text-gray-500">Cash always goes to Cash in hand.</span>
+              <span className="block text-gray-500">{several ? `For ${here} orders. Cash always goes to ${here}’s Cash in hand.` : 'Cash always goes to Cash in hand.'}</span>
             </span>
             <Switch label="Offline UPI and card payments arrive here" checked={receivesOffline} disabled={account.receivesOffline} onChange={setReceivesOffline} />
           </label>

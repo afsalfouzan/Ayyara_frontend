@@ -9,6 +9,7 @@ import { KpiCard } from '@/components/ui/StatTile';
 import { BalanceStrip } from '@/features/accounts/BalanceStrip';
 import { useSession } from '@/features/auth/session';
 import { BranchSalesCard } from '@/features/branches/BranchTable';
+import { roleIn, useBranch } from '@/features/branches/useBranch';
 import { useProfit } from '@/features/profit/api';
 import { OrderStateBadge } from '@/features/orders/labels';
 import { useDashboard, useFirstDay, type Attention, type Report } from '@/features/reports/api';
@@ -29,6 +30,8 @@ const RANGE_TABS: { key: Exclude<PresetKey, 'custom'>; label: string }[] = [
 
 export default function DashboardPage() {
   const { user, can } = useSession();
+  const { branch } = useBranch();
+  const role = user ? roleIn(user, branch) : null;
   const firstDay = useFirstDay();
   const [picked, setRange] = useState<Range | null>(null);
   // Opens on "All time"; if the first day can't be loaded, on the last 30 days instead.
@@ -44,10 +47,10 @@ export default function DashboardPage() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg font-bold text-neutral-900 sm:text-xl">Welcome back{firstName ? `, ${firstName}` : ''} 👋</h1>
-              {user?.role && (
+              {role && (
                 <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-amber-700 uppercase">
                   <Sparkles className="size-3" aria-hidden />
-                  {user.role}
+                  {role}
                 </span>
               )}
             </div>

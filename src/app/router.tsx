@@ -3,9 +3,8 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { AppShell } from '@/components/layout/AppShell';
 import { FullScreenLoader, RequireAuth, RequirePermission } from '@/features/auth/guards';
 import { useSession } from '@/features/auth/session';
-import type { Permission } from '@/lib/permissions';
 import { RouteErrorPage } from '@/pages/RouteErrorPage';
-import { navItems } from './navigation';
+import { canOpen, navItems, type NavItem } from './navigation';
 
 /** Modules with a real implementation; the rest show their roadmap page. */
 const implemented: Record<string, () => Promise<{ default: ComponentType }>> = {
@@ -27,12 +26,12 @@ const implemented: Record<string, () => Promise<{ default: ComponentType }>> = {
 };
 
 
-function guarded(permission: Permission, load: () => Promise<{ default: ComponentType }>, ownerOnly?: boolean): RouteObject['lazy'] {
+function guarded({ permission, ownerOnly, combinedOnly }: NavItem, load: () => Promise<{ default: ComponentType }>): RouteObject['lazy'] {
   return async () => {
     const { default: Page } = await load();
     return {
       Component: () => (
-        <RequirePermission permission={permission} ownerOnly={ownerOnly}>
+        <RequirePermission permission={permission} ownerOnly={ownerOnly} combinedOnly={combinedOnly}>
           <Page />
         </RequirePermission>
       ),
@@ -48,7 +47,7 @@ function guardedHome(load: () => Promise<{ default: ComponentType }>): RouteObje
       Component: function Home() {
         const { can, user } = useSession();
         if (can('dashboard.view')) return <Page />;
-        const first = navItems.find((item) => item.path !== '/' && (item.ownerOnly ? user?.isOwner : can(item.permission)));
+        const first = navItems.find((item) => item.path !== '/' && canOpen(item, user, can));
         return first ? <Navigate to={first.path} replace /> : <RequirePermission permission="dashboard.view"><Page /></RequirePermission>;
       },
     };
@@ -57,7 +56,7 @@ function guardedHome(load: () => Promise<{ default: ComponentType }>): RouteObje
 
 const moduleRoutes: RouteObject[] = navItems.map((item) => {
   const load = implemented[item.path] ?? (() => import('@/pages/ModulePage'));
-  const lazy = item.path === '/' ? guardedHome(load) : guarded(item.permission, load, item.ownerOnly);
+  const lazy = item.path === '/' ? guardedHome(load) : guarded(item, load);
   return item.path === '/' ? { index: true, lazy } : { path: item.path.slice(1), lazy };
 });
 

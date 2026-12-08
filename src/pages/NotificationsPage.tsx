@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { Panel, PanelHeader } from '@/components/ui/Panel';
 import { toast } from '@/components/ui/Toast';
+import { useSeveralBranches } from '@/features/branches/useBranch';
 import { api } from '@/lib/api';
 import { messageOf } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
@@ -30,6 +31,7 @@ const DESCRIPTIONS: Record<string, string> = {
 
 export default function NotificationsPage() {
   const queryClient = useQueryClient();
+  const several = useSeveralBranches();
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<'all' | 'queued' | 'sent' | 'failed'>('all');
   const [preview, setPreview] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export default function NotificationsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Notifications" description="Emails sent to customers about their orders." />
+      <PageHeader title="Notifications" description={several ? 'Emails sent to customers about their orders, from all branches.' : 'Emails sent to customers about their orders.'} />
 
       {list.data?.delivery.driver === 'log' && (
         <p className="flex items-start gap-2 rounded-lg border border-info/30 bg-info-bg px-4 py-3 text-sm text-info">

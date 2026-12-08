@@ -14,6 +14,8 @@ export type Branch = {
   isActive: boolean;
   /** What the signed-in person may do in this branch. */
   permissions: Permission[];
+  /** Their role there, when the server says. */
+  roleName?: string | null;
 };
 
 export type NewBranch = { name: string; place: string; bankName: string; openingBankPaise: number; openingCashPaise: number; openingDate: string };

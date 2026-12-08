@@ -16,6 +16,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import type { SessionUser } from '@/features/auth/session';
 import type { Permission } from '@/lib/permissions';
 
 export type NavItem = {
@@ -25,6 +26,8 @@ export type NavItem = {
   permission: Permission;
   /** Shown to the owner only; no permission can open it for anyone else. */
   ownerOnly?: boolean;
+  /** Belongs to no branch: for people with access to all branches. */
+  combinedOnly?: boolean;
   description: string;
   /** What the module will do, shown on its page until it is implemented. */
   capabilities: string[];
@@ -189,6 +192,7 @@ export const navigation: NavGroup[] = [
         label: 'Notifications',
         icon: Bell,
         permission: 'notifications.manage',
+        combinedOnly: true,
         description: 'Customer emails and, later, WhatsApp messages.',
         capabilities: [
           'Order, payment, dispatch and refund email templates',
@@ -202,6 +206,7 @@ export const navigation: NavGroup[] = [
         label: 'Users & Permissions',
         icon: ShieldCheck,
         permission: 'users.manage',
+        combinedOnly: true,
         description: 'Staff accounts, roles and page / action permissions.',
         capabilities: [
           'Create and deactivate staff accounts',
@@ -227,6 +232,7 @@ export const navigation: NavGroup[] = [
         label: 'Settings',
         icon: Settings,
         permission: 'settings.manage',
+        combinedOnly: true,
         description: 'Store, payment and notification configuration.',
         capabilities: ['Store details and policies', 'Low-stock defaults', 'Notification senders'],
         phase: 6,
@@ -239,4 +245,10 @@ export const navItems = navigation.flatMap((group) => group.items);
 
 export function findNavItem(path: string) {
   return navItems.find((item) => item.path === path);
+}
+
+/** Whether a page is offered to this person. */
+export function canOpen(item: NavItem, user: SessionUser | null, can: (permission: Permission) => boolean) {
+  if (item.ownerOnly) return Boolean(user?.isOwner);
+  return (!item.combinedOnly || Boolean(user?.isOwner || user?.isCombined)) && can(item.permission);
 }

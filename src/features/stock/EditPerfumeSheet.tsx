@@ -7,15 +7,16 @@ import { controlClass, FormField, Select, Switch, TextArea } from '@/components/
 import { ErrorState } from '@/components/ui/DataState';
 import { Sheet } from '@/components/ui/Sheet';
 import { toast } from '@/components/ui/Toast';
-import { useUnsaved } from '@/features/branches/useBranch';
+import { useSeveralBranches, useUnsaved } from '@/features/branches/useBranch';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
 import { formatPaise, paiseToInput, parseRupees } from '@/lib/money';
 import { GENDER_LABEL, usePerfume, usePhotos, useSavePerfume, type Gender, type Perfume } from './api';
 
 export function EditPerfumeSheet({ perfumeId, onClose }: { perfumeId: number | null; onClose: () => void }) {
   const perfume = usePerfume(perfumeId);
+  const several = useSeveralBranches();
   return (
-    <Sheet open={perfumeId != null} onClose={onClose} title={perfume.data ? `Edit ${perfume.data.name}` : 'Edit perfume'} description="Shared by every branch. Bottle counts are each branch’s own.">
+    <Sheet open={perfumeId != null} onClose={onClose} title={perfume.data ? `Edit ${perfume.data.name}` : 'Edit perfume'} description={several ? 'Shared by every branch. Bottle counts are each branch’s own.' : undefined}>
       {perfume.isPending ? (
         <div className="h-96 animate-pulse rounded-lg bg-surface-muted" />
       ) : perfume.error ? (
@@ -34,6 +35,7 @@ function Photos({ perfume }: { perfume: Perfume }) {
   const { upload, reorder, remove } = usePhotos(perfume.id);
   const input = useRef<HTMLInputElement>(null);
   const photos = perfume.images;
+  const several = useSeveralBranches();
   const [deleting, setDeleting] = useState<number | null>(null);
 
   async function add(files: FileList | null) {
@@ -108,7 +110,7 @@ function Photos({ perfume }: { perfume: Perfume }) {
       <ConfirmDialog
         open={deleting !== null}
         title="Delete this photo?"
-        message="It is removed from the website and from every branch straight away, and can’t be brought back. To use it again, upload it again."
+        message={`It is removed from the website${several ? ' and from every branch' : ''} straight away, and can’t be brought back. To use it again, upload it again.`}
         confirmLabel="Delete photo"
         loading={remove.isPending}
         onCancel={() => setDeleting(null)}
@@ -128,6 +130,7 @@ function Photos({ perfume }: { perfume: Perfume }) {
 type SizeRow = { key: string; id?: number; size: string; mrp: string; price: string; alert: string; onHand: number };
 
 function DetailsForm({ perfume, onDone }: { perfume: Perfume; onDone: () => void }) {
+  const several = useSeveralBranches();
   const save = useSavePerfume(perfume.id);
   const [name, setName] = useState(perfume.name);
   const [description, setDescription] = useState(perfume.description);
@@ -312,7 +315,7 @@ function DetailsForm({ perfume, onDone }: { perfume: Perfume; onDone: () => void
                 <li key={change}>{change}</li>
               ))}
             </ul>
-            <p className="mt-3 font-medium text-fg">{changesPrice ? 'This changes the price in every branch.' : 'This applies to every branch.'}</p>
+            {several && <p className="mt-3 font-medium text-fg">{changesPrice ? 'This changes the price in every branch.' : 'This applies to every branch.'}</p>}
             <p className="mt-2">The website shows this straight away. Orders already placed keep their price.</p>
           </>
         }
