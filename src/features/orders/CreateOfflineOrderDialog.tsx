@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { controlClass, FormField, Select, Switch, TextArea } from '@/components/ui/controls';
 import { Modal } from '@/components/ui/Modal';
 import { toast } from '@/components/ui/Toast';
+import { useBranch, useUnsaved } from '@/features/branches/useBranch';
 import { useStock } from '@/features/stock/api';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
 import { formatPaise, paiseToInput, parseRupees } from '@/lib/money';
@@ -28,8 +29,10 @@ const GRID = { india: 'lg:grid-cols-[minmax(10rem,1.4fr)_minmax(9rem,1fr)_5rem_7
 const today = () => new Date().toLocaleDateString('en-CA');
 
 export function CreateOfflineOrderDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (order: OrderDetail) => void }) {
+  const { branch } = useBranch();
+  const here = branch?.name ?? '';
   return (
-    <Modal open={open} onClose={onClose} title="New offline order" description="A sale made in person or over the phone, in India or in the UK.">
+    <Modal open={open} onClose={onClose} title={`New offline order · ${here}`} description={branch?.isMain ? 'A sale made in person or over the phone, in India or in the UK.' : `A sale made in person or over the phone. The bottles come out of ${here} stock.`}>
       {open && <OfflineOrderForm onDone={onClose} onCreated={onCreated} />}
     </Modal>
   );
@@ -38,6 +41,8 @@ export function CreateOfflineOrderDialog({ open, onClose, onCreated }: { open: b
 function OfflineOrderForm({ onDone, onCreated }: { onDone: () => void; onCreated: (order: OrderDetail) => void }) {
   const stock = useStock();
   const create = useCreateOfflineOrder();
+  const { branch } = useBranch();
+  const here = branch?.name ?? '';
   const perfumes: Choice[] = stock.data?.items ?? [];
   // One id per form: a double-click or retry creates one order.
   const [saved, setSaved] = useState<OrderDetail | null>(null);
@@ -63,6 +68,7 @@ function OfflineOrderForm({ onDone, onCreated }: { onDone: () => void; onCreated
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
+  useUnsaved(!saved && Boolean(rows.some((row) => row.perfumeId) || customer.name.trim() || customer.phone.trim() || customer.email.trim() || ukPhone.number.trim() || reference.trim() || note.trim() || Object.values(address).some(Boolean)));
 
   const update = (key: string, patch: Partial<Row>) => setRows((current) => current.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const perfumeOf = (row: Row) => choices.find((p) => String(p.id) === row.perfumeId);
@@ -166,7 +172,7 @@ function OfflineOrderForm({ onDone, onCreated }: { onDone: () => void; onCreated
         <span className="grid size-12 place-items-center rounded-full bg-emerald-50 text-emerald-600">
           <CheckCircle2 className="size-6" aria-hidden />
         </span>
-        <h3 className="mt-4 text-base font-bold text-neutral-900">{saved.sellingRegion === 'uk' ? 'UK sale saved' : 'Order saved'}</h3>
+        <h3 className="mt-4 text-base font-bold text-neutral-900">{saved.sellingRegion === 'uk' ? 'UK sale saved' : `Order saved in ${here}`}</h3>
         <p className="mt-1 font-mono text-sm font-bold">{saved.orderNumber}</p>
         <p className="mt-1 text-xs text-gray-500">
           {saved.customerName} · <span className="font-mono font-bold text-neutral-900">{formatPaise(saved.totalPaise)}</span> · {saved.paymentStatus === 'paid' ? 'Paid' : 'Not paid yet'}
@@ -198,25 +204,28 @@ function OfflineOrderForm({ onDone, onCreated }: { onDone: () => void; onCreated
 
   return (
     <div className="space-y-7">
-      <Section title="Selling region">
-        <div role="radiogroup" aria-label="Selling region" className="grid grid-cols-2 gap-2 sm:max-w-sm">
-          {(['india', 'uk'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={region === value}
-              onClick={() => changeRegion(value)}
-              className={clsx('rounded-lg border px-3 py-2.5 text-sm font-medium', region === value ? 'border-fg bg-surface-muted text-fg' : 'border-border text-fg-muted hover:text-fg')}
-            >
-              {REGION_LABEL[value]}
-            </button>
-          ))}
-        </div>
-        <p className="mt-2 text-xs text-fg-muted">
-          {uk ? 'Type the amount it was sold for and what each bottle cost, in rupees. Godown stock is not changed, and no invoice or email is sent.' : 'Prices come from Stock, and the bottles are taken out of the godown when you save.'}
-        </p>
-      </Section>
+      {/* UK sales are entered in the main branch only. */}
+      {branch?.isMain && (
+        <Section title="Selling region">
+          <div role="radiogroup" aria-label="Selling region" className="grid grid-cols-2 gap-2 sm:max-w-sm">
+            {(['india', 'uk'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={region === value}
+                onClick={() => changeRegion(value)}
+                className={clsx('rounded-lg border px-3 py-2.5 text-sm font-medium', region === value ? 'border-fg bg-surface-muted text-fg' : 'border-border text-fg-muted hover:text-fg')}
+              >
+                {REGION_LABEL[value]}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-fg-muted">
+            {uk ? 'Type the amount it was sold for and what each bottle cost, in rupees. Godown stock is not changed, and no invoice or email is sent.' : 'Prices come from Stock, and the bottles are taken out of the godown when you save.'}
+          </p>
+        </Section>
+      )}
 
       <Section title="Perfumes">
         <div className={clsx('mb-2 hidden gap-3 px-1 text-xs font-medium text-fg-subtle lg:grid', GRID[region])}>
@@ -454,7 +463,7 @@ function OfflineOrderForm({ onDone, onCreated }: { onDone: () => void; onCreated
             Cancel
           </Button>
           <Button onClick={submit} loading={create.isPending}>
-            {uk ? 'Save UK sale' : 'Save order'} · {formatPaise(total)}
+            {uk ? 'Save UK sale' : `Save ${here} order`} · {formatPaise(total)}
           </Button>
         </div>
       </div>
@@ -472,7 +481,7 @@ function OfflineOrderForm({ onDone, onCreated }: { onDone: () => void; onCreated
       />
       <ConfirmDialog
         open={confirming}
-        title={uk ? 'Save this UK sale?' : 'Save this offline order?'}
+        title={uk ? `Save this UK sale in ${here}?` : `Save this ${here} order?`}
         tone="primary"
         confirmLabel={uk ? 'Yes, save UK sale' : 'Yes, save order'}
         loading={create.isPending}
@@ -494,8 +503,8 @@ function OfflineOrderForm({ onDone, onCreated }: { onDone: () => void; onCreated
               {customer.name.trim()} · {formatPaise(total)} · {paid ? `paid by ${OFFLINE_METHOD_LABEL[method]}` : 'not paid yet'}
             </p>
             <p className="mt-3">
-              {uk ? `Cost ${formatPaise(totalCost)}, profit ${formatPaise(total - totalCost)}. Godown stock is not changed.` : 'The bottles are taken out of godown stock straight away.'}
-              {paid ? ` The money is added to ${method === 'cash' ? 'Cash in hand' : 'the bank account that receives offline money'}.` : ''} Once saved, the order can be cancelled but not edited.
+              {uk ? `Cost ${formatPaise(totalCost)}, profit ${formatPaise(total - totalCost)}. Godown stock is not changed.` : `The bottles are taken out of ${here} stock straight away.`}
+              {paid ? ` The money is added to ${here}’s ${method === 'cash' ? 'Cash in hand' : 'bank account that receives offline money'}.` : ''} Once saved, the order can be cancelled but not edited.
             </p>
           </>
         }
@@ -529,6 +538,7 @@ function NewUkItemDialog({ open, onClose, onCreated }: { open: boolean; onClose:
   const [name, setName] = useState('');
   const [size, setSize] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  useUnsaved(open && Boolean(name.trim() || size));
 
   function close() {
     setName('');

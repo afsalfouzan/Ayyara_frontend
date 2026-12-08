@@ -15,6 +15,8 @@ export type Variant = {
   /** Every bottle ever received from purchases (corrections and sales don't count). */
   totalPurchased: number;
   stock: { onHand: number; reserved: number; available: number; status: StockStatus };
+  /** All branches only: each branch's own count (`stock` is then the sum). */
+  byBranch?: { branchId: number; onHand: number; reserved: number }[];
 };
 
 export type Gender = 'men' | 'women' | 'unisex';
@@ -46,7 +48,7 @@ export type StockPaidFrom = 'bank' | 'cash' | 'none';
 
 export type PurchaseLine = { id: number; variantId: number; productName: string; sizeMl: number; quantity: number; unitCostPaise?: number | null; lineCostPaise?: number | null };
 /** `paidFrom` is null on purchases recorded before it was asked. */
-export type Purchase = { id: number; purchaseDate: string; note: string | null; paidFrom: StockPaidFrom | null; createdBy: string | null; createdAt: string; items: PurchaseLine[]; totalQuantity: number; totalCostPaise?: number | null };
+export type Purchase = { id: number; branchName: string; purchaseDate: string; note: string | null; paidFrom: StockPaidFrom | null; createdBy: string | null; createdAt: string; items: PurchaseLine[]; totalQuantity: number; totalCostPaise?: number | null };
 
 export type PurchaseItemInput = {
   productId?: number;
@@ -62,6 +64,7 @@ export type PurchaseItemInput = {
 
 export type HistoryEntry = {
   id: number;
+  branchId: number;
   type: 'purchase' | 'sale' | 'return' | 'adjustment' | 'cancellation';
   quantity: number;
   balanceAfter: number;

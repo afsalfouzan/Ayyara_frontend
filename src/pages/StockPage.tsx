@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { AlertTriangle, Boxes, EyeOff, Globe, History, ImageOff, MoreHorizontal, PackageX, Pencil, Plus, ReceiptText, SearchX, SlidersHorizontal, Sparkles } from 'lucide-react';
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SearchInput } from '@/components/ui/controls';
@@ -9,7 +9,10 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
 import { StatTile } from '@/components/ui/StatTile';
+import type { StockStatus } from '@/components/ui/StatusBadges';
 import { useSession } from '@/features/auth/session';
+import { BranchOnly } from '@/features/branches/BranchOnly';
+import { useBranch } from '@/features/branches/useBranch';
 import { AddPurchaseDialog } from '@/features/stock/AddPurchaseDialog';
 import { GENDER_LABEL, useStock, type Perfume, type Variant } from '@/features/stock/api';
 import { CorrectStockSheet, type CorrectTarget } from '@/features/stock/CorrectStockSheet';
@@ -26,16 +29,32 @@ const VIEWS: { view: View; label: string }[] = [
   { view: 'hidden', label: 'Hidden' },
 ];
 
+/** All branches: one open branch's count of a size. */
+type Shop = { branchId: number; name: string; onHand: number; status: StockStatus };
+/** Undefined in a branch, where the size's own count is all there is. */
+type ShopsOf = (variant: Variant) => Shop[] | undefined;
+
+/**
+ * The stock states counted for a size. In All branches there is one for each open
+ * branch, so one shop's bottles never hide another's empty shelf (as on the
+ * Dashboard, which also leaves hidden perfumes out).
+ */
+function statesOf(perfume: Perfume, variant: Variant, shops: Shop[] | undefined): StockStatus[] {
+  if (!shops) return [variant.stock.status];
+  return perfume.status === 'hidden' ? [] : shops.map((shop) => shop.status);
+}
+
 /** Which sizes of a perfume a quick filter keeps. "Hidden" is about the perfume, so it keeps every size. */
-const keeps: Record<View, (perfume: Perfume, variant: Variant) => boolean> = {
+const keeps: Record<View, (perfume: Perfume, states: StockStatus[]) => boolean> = {
   all: () => true,
-  low: (_, v) => v.stock.status === 'low_stock',
-  out: (_, v) => v.stock.status === 'out_of_stock',
+  low: (_, states) => states.includes('low_stock'),
+  out: (_, states) => states.includes('out_of_stock'),
   hidden: (p) => p.status === 'hidden',
 };
 
 export default function StockPage() {
   const { can } = useSession();
+  const { branches, isAll } = useBranch();
   const stock = useStock();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
@@ -46,38 +65,49 @@ export default function StockPage() {
   const [search, setSearch] = useState('');
   const term = useDeferredValue(search).trim().toLowerCase();
 
+  const shopsOf: ShopsOf = (variant) =>
+    isAll
+      ? branches
+          .filter((branch) => branch.isActive)
+          .flatMap((branch) => {
+            const row = variant.byBranch?.find((count) => count.branchId === branch.id);
+            if (!row) return [];
+            const available = row.onHand - row.reserved;
+            const status: StockStatus = available <= 0 ? 'out_of_stock' : available <= variant.lowStockThreshold ? 'low_stock' : 'in_stock';
+            return [{ branchId: branch.id, name: branch.name, onHand: row.onHand, status }];
+          })
+      : undefined;
+
   const actions = {
     edit: can('products.manage') ? (perfume: Perfume) => setEditing(perfume.id) : undefined,
-    correct: can('inventory.adjust') ? (perfume: Perfume, variant: Variant) => setCorrecting({ name: perfume.name, variant }) : undefined,
+    // All branches is view only: a count is corrected inside its branch.
+    correct: !isAll && can('inventory.adjust') ? (perfume: Perfume, variant: Variant) => setCorrecting({ name: perfume.name, variant }) : undefined,
     history: (perfume: Perfume, variant: Variant) => setHistory({ name: perfume.name, variant }),
   };
 
   const items = stock.data?.items;
-  const counts = useMemo(() => {
-    const all = items ?? [];
-    const sizes = all.flatMap((p) => p.variants);
-    return { all: all.length, low: sizes.filter((v) => v.stock.status === 'low_stock').length, out: sizes.filter((v) => v.stock.status === 'out_of_stock').length, hidden: all.filter((p) => p.status === 'hidden').length };
-  }, [items]);
+  const all = items ?? [];
+  const states = all.flatMap((p) => p.variants.flatMap((v) => statesOf(p, v, shopsOf(v))));
+  const counts = { all: all.length, low: states.filter((s) => s === 'low_stock').length, out: states.filter((s) => s === 'out_of_stock').length, hidden: all.filter((p) => p.status === 'hidden').length };
 
   // Search by name; a quick filter keeps only the sizes that match it, so "Running low" shows exactly what to reorder.
-  const shown = useMemo(
-    () =>
-      (items ?? [])
-        .filter((p) => !term || p.name.toLowerCase().includes(term))
-        .map((p) => ({ ...p, variants: p.variants.filter((v) => keeps[view](p, v)) }))
-        .filter((p) => p.variants.length > 0),
-    [items, term, view],
-  );
+  const shown = all
+    .filter((p) => !term || p.name.toLowerCase().includes(term))
+    .map((p) => ({ ...p, variants: p.variants.filter((v) => keeps[view](p, statesOf(p, v, shopsOf(v)))) }))
+    .filter((p) => p.variants.length > 0);
   // One scale for every level bar, so a longer bar always means more bottles.
   const fullest = Math.max(1, ...(items ?? []).flatMap((p) => p.variants.map((v) => v.stock.onHand)));
   const summary = stock.data?.summary;
+  // The server's All branches figures judge the combined count, so they are counted here branch by branch.
+  const lowStock = isAll ? counts.low : (summary?.lowStock ?? 0);
+  const outOfStock = isAll ? counts.out : (summary?.outOfStock ?? 0);
   const sizeCount = shown.reduce((total, p) => total + p.variants.length, 0);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Stock"
-        description="Perfumes, prices and the bottles in the godown."
+        description={isAll ? 'Bottles in every branch. Perfumes and prices are shared.' : 'Perfumes, prices and the bottles in the godown.'}
         actions={
           <>
             {can('purchases.view') && (
@@ -87,10 +117,12 @@ export default function StockPage() {
               </Button>
             )}
             {can('purchases.create') && (
-              <Button onClick={() => setAdding(true)}>
-                <Plus className="size-4" aria-hidden />
-                Add purchase
-              </Button>
+              <BranchOnly>
+                <Button onClick={() => setAdding(true)}>
+                  <Plus className="size-4" aria-hidden />
+                  Add purchase
+                </Button>
+              </BranchOnly>
             )}
           </>
         }
@@ -102,13 +134,13 @@ export default function StockPage() {
             <StatTile label="Perfumes" value={summary.perfumes} hint={counts.hidden ? `${counts.hidden} hidden from the website` : 'All live on the website'} icon={Sparkles} color="indigo" />
           </li>
           <li>
-            <StatTile label="Bottles in godown" value={summary.totalOnHand} hint="Across every size" icon={Boxes} color="blue" highlight />
+            <StatTile label="Bottles in godown" value={summary.totalOnHand} hint={isAll ? 'All branches, every size' : 'Across every size'} icon={Boxes} color="blue" highlight />
           </li>
           <li>
-            <StatTile label="Running low" value={summary.lowStock} hint={summary.lowStock ? 'Time to reorder' : 'Nothing to reorder'} icon={AlertTriangle} color="orange" highlight={summary.lowStock > 0} />
+            <StatTile label="Running low" value={lowStock} hint={lowStock ? (isAll ? 'Counted in each branch' : 'Time to reorder') : 'Nothing to reorder'} icon={AlertTriangle} color="orange" highlight={lowStock > 0} />
           </li>
           <li>
-            <StatTile label="Out of stock" value={summary.outOfStock} hint={summary.outOfStock ? 'Not on sale until restocked' : 'Everything is available'} icon={PackageX} color="rose" highlight={summary.outOfStock > 0} />
+            <StatTile label="Out of stock" value={outOfStock} hint={outOfStock ? (isAll ? 'Counted in each branch' : 'Not on sale until restocked') : 'Everything is available'} icon={PackageX} color="rose" highlight={outOfStock > 0} />
           </li>
         </ul>
       )}
@@ -123,7 +155,13 @@ export default function StockPage() {
             icon={Boxes}
             title="No perfumes yet"
             description="Record your first purchase. You can add new perfumes, sizes and prices right in the purchase form."
-            action={can('purchases.create') && <Button onClick={() => setAdding(true)}>Add purchase</Button>}
+            action={
+              can('purchases.create') && (
+                <BranchOnly>
+                  <Button onClick={() => setAdding(true)}>Add purchase</Button>
+                </BranchOnly>
+              )
+            }
           />
         ) : (
           <>
@@ -165,8 +203,8 @@ export default function StockPage() {
               />
             ) : (
               <>
-                <DesktopTable perfumes={shown} actions={actions} fullest={fullest} />
-                <MobileCards perfumes={shown} actions={actions} fullest={fullest} />
+                <DesktopTable perfumes={shown} actions={actions} fullest={fullest} shopsOf={shopsOf} />
+                <MobileCards perfumes={shown} actions={actions} fullest={fullest} shopsOf={shopsOf} />
                 <p className="border-t border-gray-100 px-5 py-3 text-xs font-semibold text-gray-500">
                   {shown.length} {shown.length === 1 ? 'perfume' : 'perfumes'} · {sizeCount} {sizeCount === 1 ? 'size' : 'sizes'}
                 </p>
@@ -267,6 +305,17 @@ function RowMenu({ perfume, variant, actions }: { perfume: Perfume; variant: Var
   );
 }
 
+function EditButton({ perfume, onEdit }: { perfume: Perfume; onEdit: (perfume: Perfume) => void }) {
+  return (
+    <BranchOnly quiet>
+      <Button variant="secondary" size="sm" onClick={() => onEdit(perfume)} aria-label={`Edit ${perfume.name}`}>
+        <Pencil className="size-3.5" aria-hidden />
+        Edit
+      </Button>
+    </BranchOnly>
+  );
+}
+
 function Price({ variant }: { variant: Variant }) {
   const off = variant.mrpPaise > variant.pricePaise ? Math.round(((variant.mrpPaise - variant.pricePaise) / variant.mrpPaise) * 100) : 0;
   return (
@@ -288,9 +337,13 @@ const LEVEL = {
   out_of_stock: { bar: 'bg-rose-500', text: 'text-rose-700', label: 'Out of stock' },
 } as const;
 
-/** Bottle count with a level bar (same scale on every row) and the status in words, never colour alone. */
-function StockLevel({ variant, fullest }: { variant: Variant; fullest: number }) {
-  const level = LEVEL[variant.stock.status];
+/**
+ * Bottle count with a level bar (same scale on every row) and the status in words, never colour alone.
+ * In All branches the count is the total, with each branch's below it saying which one is short.
+ */
+function StockLevel({ variant, fullest, shops }: { variant: Variant; fullest: number; shops?: Shop[] }) {
+  const worst = shops?.find((shop) => shop.status === 'out_of_stock') ?? shops?.find((shop) => shop.status === 'low_stock');
+  const level = LEVEL[shops ? (worst?.status ?? 'in_stock') : variant.stock.status];
   const percent = variant.stock.onHand === 0 ? 0 : Math.max(6, Math.round((variant.stock.onHand / fullest) * 100));
   return (
     <div className="w-full min-w-36 max-w-52">
@@ -299,7 +352,8 @@ function StockLevel({ variant, fullest }: { variant: Variant; fullest: number })
           {variant.stock.onHand}
           <span className="ml-1 text-[11px] font-medium text-gray-500">{variant.stock.onHand === 1 ? 'bottle' : 'bottles'}</span>
         </span>
-        <span className={clsx('text-[11px] font-bold whitespace-nowrap', level.text)}>{level.label}</span>
+        {/* A short branch is named below, so the total says nothing of its own. */}
+        {!worst && <span className={clsx('text-[11px] font-bold whitespace-nowrap', level.text)}>{level.label}</span>}
       </div>
       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100" aria-hidden>
         <div className={clsx('h-full rounded-full', level.bar)} style={{ width: `${percent}%` }} />
@@ -309,11 +363,26 @@ function StockLevel({ variant, fullest }: { variant: Variant; fullest: number })
           {variant.stock.reserved} reserved · {variant.stock.available} free
         </p>
       )}
+      {shops && (
+        <ul className="mt-1.5 space-y-0.5">
+          {shops.map((shop) => (
+            <li key={shop.branchId} className="flex items-baseline justify-between gap-3 text-[11px]">
+              <span className="truncate font-medium text-gray-600">{shop.name}</span>
+              <span className="whitespace-nowrap">
+                {shop.status !== 'in_stock' && <span className={clsx('mr-1.5 font-bold', LEVEL[shop.status].text)}>{LEVEL[shop.status].label}</span>}
+                <span className="font-mono font-bold text-neutral-900 tabular-nums">{shop.onHand}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
-function DesktopTable({ perfumes, actions, fullest }: { perfumes: Perfume[]; actions: Actions; fullest: number }) {
+type ListProps = { perfumes: Perfume[]; actions: Actions; fullest: number; shopsOf: ShopsOf };
+
+function DesktopTable({ perfumes, actions, fullest, shopsOf }: ListProps) {
   return (
     <div className="hidden overflow-x-auto md:block">
       <table className="w-full text-sm">
@@ -349,16 +418,11 @@ function DesktopTable({ perfumes, actions, fullest }: { perfumes: Perfume[]; act
                 </td>
                 <td className="px-3 py-4 text-right font-mono text-sm font-bold whitespace-nowrap text-neutral-900 tabular-nums">{variant.totalPurchased}</td>
                 <td className="px-5 py-4">
-                  <StockLevel variant={variant} fullest={fullest} />
+                  <StockLevel variant={variant} fullest={fullest} shops={shopsOf(variant)} />
                 </td>
                 <td className="px-5 py-4 text-right whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
-                    {index === 0 && actions.edit && (
-                      <Button variant="secondary" size="sm" onClick={() => actions.edit!(perfume)} aria-label={`Edit ${perfume.name}`}>
-                        <Pencil className="size-3.5" aria-hidden />
-                        Edit
-                      </Button>
-                    )}
+                    {index === 0 && actions.edit && <EditButton perfume={perfume} onEdit={actions.edit} />}
                     <RowMenu perfume={perfume} variant={variant} actions={actions} />
                   </span>
                 </td>
@@ -371,7 +435,7 @@ function DesktopTable({ perfumes, actions, fullest }: { perfumes: Perfume[]; act
   );
 }
 
-function MobileCards({ perfumes, actions, fullest }: { perfumes: Perfume[]; actions: Actions; fullest: number }) {
+function MobileCards({ perfumes, actions, fullest, shopsOf }: ListProps) {
   return (
     <ul className="divide-y divide-gray-100 md:hidden">
       {perfumes.map((perfume) => (
@@ -381,12 +445,7 @@ function MobileCards({ perfumes, actions, fullest }: { perfumes: Perfume[]; acti
             <div className="min-w-0 flex-1">
               <PerfumeInfo perfume={perfume} />
             </div>
-            {actions.edit && (
-              <Button variant="secondary" size="sm" onClick={() => actions.edit!(perfume)} aria-label={`Edit ${perfume.name}`}>
-                <Pencil className="size-3.5" aria-hidden />
-                Edit
-              </Button>
-            )}
+            {actions.edit && <EditButton perfume={perfume} onEdit={actions.edit} />}
           </div>
           <ul className="mt-3 space-y-2">
             {perfume.variants.map((variant) => (
@@ -399,7 +458,7 @@ function MobileCards({ perfumes, actions, fullest }: { perfumes: Perfume[]; acti
                   </span>
                 </div>
                 <div className="mt-2.5 [&>div]:max-w-none">
-                  <StockLevel variant={variant} fullest={fullest} />
+                  <StockLevel variant={variant} fullest={fullest} shops={shopsOf(variant)} />
                   <p className="mt-1.5 text-xs text-gray-500">
                     Total purchased <span className="font-mono font-bold text-neutral-900 tabular-nums">{variant.totalPurchased}</span>
                   </p>

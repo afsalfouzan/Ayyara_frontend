@@ -5,6 +5,7 @@ export type PaymentRow = {
   id: number;
   orderId: number;
   orderNumber: string;
+  branchName: string;
   customerName: string;
   provider: 'razorpay' | 'offline';
   reference: string | null;
@@ -17,7 +18,8 @@ export type PaymentRow = {
   createdAt: string;
 };
 
-export type PaymentFilters = { channel: 'online' | 'offline'; status: 'all' | 'successful' | 'failed' | 'refunded'; page: number; search: string; from: string; to: string };
+/** `branch`: All branches only, one branch's payments. */
+export type PaymentFilters = { channel: 'online' | 'offline'; status: 'all' | 'successful' | 'failed' | 'refunded'; page: number; search: string; from: string; to: string; branch: number | null };
 
 /** The cards above the list. They follow the chosen dates, not the tab or the search. */
 export type PaymentSummary = {
@@ -25,13 +27,22 @@ export type PaymentSummary = {
   offline: { receivedPaise: number; count: number; cashPaise: number; otherPaise: number };
   refunded: { onlinePaise: number; offlinePaise: number };
   awaitingPayment: number;
-  /** Money moving from Razorpay to the bank; null for staff who can't see the accounts. */
+  /** Money moving from Razorpay to the bank, for the whole business. Null for staff who can't see the accounts, and for a branch that doesn't receive the payouts. */
   payouts: { onTheWayPaise: number; onTheWayCount: number; feesPaise: number; feesKnown: boolean; creditedPaise: number; payoutCount: number; lastPayoutAt: string | null } | null;
 };
 
-export function usePayments(filters: PaymentFilters) {
-  const params = new URLSearchParams({ channel: filters.channel, status: filters.status, page: String(filters.page), pageSize: '25' });
+/** The query for the list and for its CSV. */
+export function paymentParams(filters: PaymentFilters) {
+  const params = new URLSearchParams({ channel: filters.channel, status: filters.status });
   for (const key of ['search', 'from', 'to'] as const) if (filters[key]) params.set(key, filters[key]);
+  if (filters.branch !== null) params.set('branch', String(filters.branch));
+  return params;
+}
+
+export function usePayments(filters: PaymentFilters) {
+  const params = paymentParams(filters);
+  params.set('page', String(filters.page));
+  params.set('pageSize', '25');
   return useQuery({
     queryKey: ['payments', filters],
     queryFn: () =>
@@ -51,6 +62,7 @@ export type RefundRow = {
   id: number;
   orderId: number;
   orderNumber: string;
+  branchName: string;
   customerName: string;
   amountPaise: number;
   reason: string;
@@ -64,10 +76,10 @@ export type RefundRow = {
   createdAt: string;
 };
 
-export function useRefunds(status: string, page: number) {
+export function useRefunds(status: string, page: number, branch: number | null) {
   return useQuery({
-    queryKey: ['refunds', status, page],
-    queryFn: () => api<{ items: RefundRow[]; page: number; pageSize: number; total: number }>(`/admin/refunds?status=${status}&page=${page}&pageSize=25`),
+    queryKey: ['refunds', status, page, branch],
+    queryFn: () => api<{ items: RefundRow[]; page: number; pageSize: number; total: number }>(`/admin/refunds?status=${status}&page=${page}&pageSize=25${branch === null ? '' : `&branch=${branch}`}`),
     placeholderData: keepPreviousData,
   });
 }

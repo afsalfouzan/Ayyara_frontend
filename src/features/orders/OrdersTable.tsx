@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react';
+import { useBranch } from '@/features/branches/useBranch';
 import { formatDateTime } from '@/lib/format';
 import { formatPaise } from '@/lib/money';
 import type { OrderSummary } from './api';
@@ -13,6 +14,7 @@ import { OrderStateBadge } from './labels';
  */
 export function OrdersTable({ orders, onOpen }: { orders: OrderSummary[]; onOpen: (id: number) => void }) {
   const offline = orders[0]?.channel === 'offline';
+  const { isAll } = useBranch();
   // Online orders are delivered, so the place matters; offline customers are known by phone.
   const contact = (order: OrderSummary) => (offline ? order.phone : [order.shipping.city, order.shipping.state].filter(Boolean).join(', '));
 
@@ -23,6 +25,7 @@ export function OrdersTable({ orders, onOpen }: { orders: OrderSummary[]; onOpen
           <thead>
             <tr className="border-b border-border text-left text-xs text-fg-subtle">
               <th className="px-5 py-3 font-medium">Order</th>
+              {isAll && <th className="px-3 py-3 font-medium">Branch</th>}
               <th className="px-3 py-3 font-medium">Customer</th>
               <th className="px-3 py-3 font-medium">Items</th>
               <th className="px-3 py-3 font-medium">Status</th>
@@ -50,6 +53,7 @@ export function OrdersTable({ orders, onOpen }: { orders: OrderSummary[]; onOpen
                   )}
                   <p className="mt-0.5 text-[11px] text-fg-muted tabular-nums">{formatDateTime(order.createdAt)}</p>
                 </td>
+                {isAll && <td className="px-3 py-3 font-medium whitespace-nowrap">{order.branchName}</td>}
                 <td className="px-3 py-3">
                   <p className="max-w-48 truncate font-medium text-neutral-900" title={order.customerName}>
                     {order.customerName}
@@ -96,6 +100,12 @@ export function OrdersTable({ orders, onOpen }: { orders: OrderSummary[]; onOpen
               <ChevronRight className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden />
             </button>
             <dl className="mt-2.5 grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-1 text-xs">
+              {isAll && (
+                <>
+                  <dt className="text-fg-muted">Branch</dt>
+                  <dd className="min-w-0 truncate font-medium text-neutral-900">{order.branchName}</dd>
+                </>
+              )}
               <dt className="text-fg-muted">Customer</dt>
               <dd className="min-w-0 truncate text-neutral-900">
                 {order.customerName}

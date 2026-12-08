@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import { Banknote, ChevronRight, Landmark } from 'lucide-react';
 import { Link } from 'react-router';
+import { useBranch } from '@/features/branches/useBranch';
 import { formatPaise } from '@/lib/money';
 import { useOverview } from './api';
 
@@ -13,6 +14,7 @@ const NO_RANGE = { from: '', to: '' };
  */
 export function BalanceStrip() {
   const overview = useOverview(NO_RANGE);
+  const { isAll } = useBranch();
   if (overview.isPending) return <div className="h-24 animate-pulse rounded-2xl bg-gray-200/60" />;
   // The dashboard is still useful without this card, so a failure here stays quiet.
   if (overview.error) return null;
@@ -42,6 +44,8 @@ export function BalanceStrip() {
                   <Icon className="size-4" strokeWidth={1.75} aria-hidden />
                 </span>
                 <span className="min-w-0">
+                  {/* Every branch has its own "Cash in hand", so All branches says whose. */}
+                  {isAll && <span className="block truncate text-[11px] font-bold text-neutral-900">{account.branchName}</span>}
                   <span className="block truncate text-[11px] font-medium text-gray-500">{account.name}</span>
                   <span className={clsx('block font-mono text-sm font-bold tabular-nums', account.balancePaise < 0 ? 'text-rose-600' : 'text-neutral-900')}>{formatPaise(account.balancePaise)}</span>
                 </span>

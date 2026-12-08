@@ -6,6 +6,7 @@ import { FINANCE_KEY, STOCK_KEY } from '@/lib/queryKeys';
 
 export type Account = {
   id: number;
+  branchName: string;
   name: string;
   kind: 'bank' | 'cash';
   bankName: string | null;

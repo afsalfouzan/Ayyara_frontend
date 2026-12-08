@@ -15,6 +15,8 @@ type Shipping = { city: string; state: string; pincode: string; name?: string; l
 export type OrderSummary = {
   id: number;
   orderNumber: string;
+  /** The branch that fulfils (or sold) the order. */
+  branchName: string;
   channel: Channel;
   sellingRegion: SellingRegion;
   /** Bottles given away: a no-charge bill. */

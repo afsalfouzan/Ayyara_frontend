@@ -5,6 +5,7 @@ import { ErrorState, TableSkeleton } from '@/components/ui/DataState';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Pagination } from '@/components/ui/Pagination';
 import { Sheet } from '@/components/ui/Sheet';
+import { useBranch } from '@/features/branches/useBranch';
 import { formatDateTime } from '@/lib/format';
 import { formatPaise } from '@/lib/money';
 import { usePurchaseHistory, useVariantHistory, type HistoryEntry, type Variant } from './api';
@@ -70,6 +71,8 @@ export type HistoryTarget = { name: string; variant: Variant } | null;
 export function VariantHistorySheet({ target, onClose }: { target: HistoryTarget; onClose: () => void }) {
   const [page, setPage] = useState(1);
   const history = useVariantHistory(target?.variant.id ?? null, page);
+  const { isAll, branches } = useBranch();
+  const branchName = (id: number) => branches.find((branch) => branch.id === id)?.name ?? 'Closed branch';
   return (
     <Sheet open={target != null} onClose={() => { setPage(1); onClose(); }} title="History" description={target ? `${target.name} · ${target.variant.sizeMl} ML` : undefined}>
       {history.isPending ? (
@@ -84,7 +87,10 @@ export function VariantHistorySheet({ target, onClose }: { target: HistoryTarget
             {history.data.items.map((entry) => (
               <li key={entry.id} className="flex items-start gap-4 px-5 py-3 sm:px-6">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{TYPE_LABEL[entry.type]}</p>
+                  <p className="text-sm font-medium">
+                    {TYPE_LABEL[entry.type]}
+                    {isAll && <span className="font-normal text-fg-muted"> · {branchName(entry.branchId)}</span>}
+                  </p>
                   <p className="text-xs text-fg-muted">
                     {formatDateTime(entry.createdAt)}
                     {entry.createdBy && ` · ${entry.createdBy}`}
@@ -112,9 +118,10 @@ export function VariantHistorySheet({ target, onClose }: { target: HistoryTarget
 export function PurchaseHistorySheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [page, setPage] = useState(1);
   const purchases = usePurchaseHistory(page, open);
+  const { isAll } = useBranch();
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
   return (
-    <Sheet open={open} onClose={onClose} title="Purchase history" description="Every delivery recorded at the godown.">
+    <Sheet open={open} onClose={onClose} title="Purchase history" description={isAll ? 'Every delivery recorded, in every branch.' : 'Every delivery recorded at the godown.'}>
       {purchases.isPending ? (
         <TableSkeleton rows={4} />
       ) : purchases.error ? (
@@ -127,7 +134,10 @@ export function PurchaseHistorySheet({ open, onClose }: { open: boolean; onClose
             {purchases.data.items.map((purchase) => (
               <li key={purchase.id} className="px-5 py-4 sm:px-6">
                 <div className="flex items-baseline justify-between gap-3">
-                  <p className="text-sm font-medium">{dateFormat.format(new Date(`${purchase.purchaseDate}T00:00:00`))}</p>
+                  <p className="text-sm font-medium">
+                    {dateFormat.format(new Date(`${purchase.purchaseDate}T00:00:00`))}
+                    {isAll && <span className="font-normal text-fg-muted"> · {purchase.branchName}</span>}
+                  </p>
                   <p className="text-sm font-semibold tabular-nums">+{purchase.totalQuantity}</p>
                 </div>
                 <p className="text-xs text-fg-muted">

@@ -7,6 +7,7 @@ import { controlClass, FormField, Select, Switch, TextArea } from '@/components/
 import { ErrorState } from '@/components/ui/DataState';
 import { Sheet } from '@/components/ui/Sheet';
 import { toast } from '@/components/ui/Toast';
+import { useUnsaved } from '@/features/branches/useBranch';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
 import { formatPaise, paiseToInput, parseRupees } from '@/lib/money';
 import { GENDER_LABEL, usePerfume, usePhotos, useSavePerfume, type Gender, type Perfume } from './api';
@@ -14,7 +15,7 @@ import { GENDER_LABEL, usePerfume, usePhotos, useSavePerfume, type Gender, type 
 export function EditPerfumeSheet({ perfumeId, onClose }: { perfumeId: number | null; onClose: () => void }) {
   const perfume = usePerfume(perfumeId);
   return (
-    <Sheet open={perfumeId != null} onClose={onClose} title={perfume.data ? `Edit ${perfume.data.name}` : 'Edit perfume'}>
+    <Sheet open={perfumeId != null} onClose={onClose} title={perfume.data ? `Edit ${perfume.data.name}` : 'Edit perfume'} description="Shared by every branch. Bottle counts are each branch’s own.">
       {perfume.isPending ? (
         <div className="h-96 animate-pulse rounded-lg bg-surface-muted" />
       ) : perfume.error ? (
@@ -107,7 +108,7 @@ function Photos({ perfume }: { perfume: Perfume }) {
       <ConfirmDialog
         open={deleting !== null}
         title="Delete this photo?"
-        message="It is removed from the website straight away and can’t be brought back. To use it again, upload it again."
+        message="It is removed from the website and from every branch straight away, and can’t be brought back. To use it again, upload it again."
         confirmLabel="Delete photo"
         loading={remove.isPending}
         onCancel={() => setDeleting(null)}
@@ -139,6 +140,17 @@ function DetailsForm({ perfume, onDone }: { perfume: Perfume; onDone: () => void
   // Price changes and hiding the perfume reach customers straight away, so they are confirmed first.
   const [changes, setChanges] = useState<string[] | null>(null);
   const updateSize = (key: string, patch: Partial<SizeRow>) => setSizes((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  useUnsaved(
+    name !== perfume.name ||
+      description !== perfume.description ||
+      visible !== (perfume.status === 'active') ||
+      gender !== (perfume.gender ?? 'unisex') ||
+      sizes.length !== perfume.variants.length ||
+      sizes.some((row) => {
+        const old = perfume.variants.find((variant) => variant.id === row.id);
+        return !old || row.size !== String(old.sizeMl) || row.mrp !== paiseToInput(old.mrpPaise) || row.price !== paiseToInput(old.pricePaise) || row.alert !== String(old.lowStockThreshold);
+      }),
+  );
 
   async function submit() {
     const next: Record<string, string> = {};
@@ -165,6 +177,8 @@ function DetailsForm({ perfume, onDone }: { perfume: Perfume; onDone: () => void
       const mrp = parseRupees(row.mrp)!;
       if (price !== old.pricePaise) shopChanges.push(`${old.sizeMl} ml selling price ${formatPaise(old.pricePaise)} → ${formatPaise(price)}`);
       if (mrp !== old.mrpPaise) shopChanges.push(`${old.sizeMl} ml MRP ${formatPaise(old.mrpPaise)} → ${formatPaise(mrp)}`);
+      const alert = /^\d+$/.test(row.alert) ? Number(row.alert) : 5;
+      if (alert !== old.lowStockThreshold) shopChanges.push(`${old.sizeMl} ml low-stock alert ${old.lowStockThreshold} → ${alert}`);
     }
     if (perfume.status === 'active' && !visible) shopChanges.push('Hidden from the website: customers can no longer see or buy it');
     if (shopChanges.length) setChanges(shopChanges);
@@ -195,6 +209,8 @@ function DetailsForm({ perfume, onDone }: { perfume: Perfume; onDone: () => void
       else toast(messageOf(error), 'error');
     }
   }
+
+  const changesPrice = perfume.variants.some((old) => sizes.some((row) => row.id === old.id && (parseRupees(row.price) !== old.pricePaise || parseRupees(row.mrp) !== old.mrpPaise)));
 
   return (
     <div className="space-y-6">
@@ -296,7 +312,8 @@ function DetailsForm({ perfume, onDone }: { perfume: Perfume; onDone: () => void
                 <li key={change}>{change}</li>
               ))}
             </ul>
-            <p className="mt-3">The website shows this straight away. Orders already placed keep their price.</p>
+            <p className="mt-3 font-medium text-fg">{changesPrice ? 'This changes the price in every branch.' : 'This applies to every branch.'}</p>
+            <p className="mt-2">The website shows this straight away. Orders already placed keep their price.</p>
           </>
         }
       />

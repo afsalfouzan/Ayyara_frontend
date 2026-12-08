@@ -4,6 +4,7 @@ import type { Channel, FulfilmentStatus, OrderStatus, PaymentStatus } from '@/fe
 
 export type CustomerSummary = {
   id: number;
+  branchName: string;
   name: string;
   email: string | null;
   phone: string;

@@ -5,6 +5,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { controlClass, FormField, Select, TextArea } from '@/components/ui/controls';
 import { Sheet } from '@/components/ui/Sheet';
 import { toast } from '@/components/ui/Toast';
+import { useBranch, useUnsaved } from '@/features/branches/useBranch';
 import { ApiError } from '@/lib/api';
 import { messageOf } from '@/lib/errors';
 import { useCorrectStock, type Variant } from './api';
@@ -12,8 +13,9 @@ import { useCorrectStock, type Variant } from './api';
 export type CorrectTarget = { name: string; variant: Variant } | null;
 
 export function CorrectStockSheet({ target, reasons, onClose }: { target: CorrectTarget; reasons: Record<string, string>; onClose: () => void }) {
+  const here = useBranch().branch?.name ?? '';
   return (
-    <Sheet open={target != null} onClose={onClose} title="Correct quantity" description={target ? `${target.name} · ${target.variant.sizeMl} ML` : undefined}>
+    <Sheet open={target != null} onClose={onClose} title="Correct quantity" description={target ? `${target.name} · ${target.variant.sizeMl} ML · ${here} stock` : undefined}>
       {target && <CorrectForm key={target.variant.id} target={target} reasons={reasons} onDone={onClose} />}
     </Sheet>
   );
@@ -21,6 +23,10 @@ export function CorrectStockSheet({ target, reasons, onClose }: { target: Correc
 
 function CorrectForm({ target, reasons, onDone }: { target: NonNullable<CorrectTarget>; reasons: Record<string, string>; onDone: () => void }) {
   const correct = useCorrectStock();
+  const { branch } = useBranch();
+  const here = branch?.name ?? '';
+  // The website shows the online branch's stock only.
+  const online = Boolean(branch?.isOnline);
   const [requestId] = useState(() => crypto.randomUUID());
   const [counted, setCounted] = useState(String(target.variant.stock.onHand));
   const [reasonCode, setReasonCode] = useState('');
@@ -33,6 +39,7 @@ function CorrectForm({ target, reasons, onDone }: { target: NonNullable<CorrectT
   const next = /^\d+$/.test(counted) ? Number(counted) : null;
   const change = next == null ? 0 : next - current;
   const promotion = reasonCode === 'promotion';
+  useUnsaved(Boolean(counted !== String(current) || reasonCode || note.trim() || givenTo.trim()));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -105,7 +112,7 @@ function CorrectForm({ target, reasons, onDone }: { target: NonNullable<CorrectT
       </div>
       <ConfirmDialog
         open={confirming}
-        title={promotion ? `Give ${-change} × ${target.name} ${target.variant.sizeMl} ML for promotion?` : `Change ${target.name} ${target.variant.sizeMl} ML to ${next}?`}
+        title={promotion ? `Give ${-change} × ${target.name} ${target.variant.sizeMl} ML from ${here} stock for promotion?` : `Change ${here} stock of ${target.name} ${target.variant.sizeMl} ML to ${next}?`}
         tone="primary"
         confirmLabel={promotion ? 'Yes, give for promotion' : 'Yes, change quantity'}
         loading={correct.isPending}
@@ -116,7 +123,7 @@ function CorrectForm({ target, reasons, onDone }: { target: NonNullable<CorrectT
             <p className="font-medium text-fg tabular-nums">
               {current} → {next} ({change > 0 ? `+${change}` : change} units)
             </p>
-            <p className="mt-2">Customers can buy only what is in the godown, so the website changes straight away. The correction stays in the stock history.</p>
+            <p className="mt-2">{online ? 'Customers can buy only what is in the godown, so the website changes straight away. ' : ''}The correction stays in the stock history.</p>
             {promotion && <p className="mt-2">A no-charge invoice “Given for promotion” is created for {givenTo.trim()}, and the cost of the bottle is counted in Profit.</p>}
           </>
         }

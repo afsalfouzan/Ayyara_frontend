@@ -14,9 +14,11 @@ import { Panel } from '@/components/ui/Panel';
 import { StatTile } from '@/components/ui/StatTile';
 import { toast } from '@/components/ui/Toast';
 import { useSession } from '@/features/auth/session';
+import { BranchFilter } from '@/features/branches/BranchFilter';
+import { useBranch } from '@/features/branches/useBranch';
 import { OrderSheet } from '@/features/orders/OrderSheet';
 import { RazorpayDialog } from '@/features/settings/RazorpayDialog';
-import { methodLabel, usePayments, type PaymentFilters, type PaymentRow, type PaymentSummary } from '@/features/payments/api';
+import { methodLabel, paymentParams, usePayments, type PaymentFilters, type PaymentRow, type PaymentSummary } from '@/features/payments/api';
 import { download } from '@/lib/download';
 import { formatDateTime } from '@/lib/format';
 import { formatPaise } from '@/lib/money';
@@ -37,54 +39,57 @@ const shortDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 's
 const payments = (count: number) => `${count} payment${count === 1 ? '' : 's'}`;
 
 /** Online money first (received, on its way, in the bank), then offline, then the rest. */
-function SummaryCards({ summary }: { summary: PaymentSummary }) {
+function SummaryCards({ summary, payoutsElsewhere }: { summary: PaymentSummary; payoutsElsewhere: string | null }) {
   const { online, offline, refunded, payouts } = summary;
   const refundedPaise = refunded.onlinePaise + refunded.offlinePaise;
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-4">
-      <StatTile label="Online received" value={formatPaise(online.receivedPaise)} hint={`${payments(online.count)} on the website`} icon={Globe} color="blue" highlight />
-      {payouts && (
-        <>
-          <StatTile
-            label="On the way to bank"
-            value={formatPaise(payouts.onTheWayPaise)}
-            hint={
-              payouts.onTheWayCount === 0
-                ? 'Nothing waiting at Razorpay'
-                : `${payments(payouts.onTheWayCount)} · ${payouts.feesKnown ? `after ${formatPaise(payouts.feesPaise)} Razorpay fees` : 'before some Razorpay fees'}`
-            }
-            icon={Hourglass}
-            color="orange"
-            highlight={payouts.onTheWayPaise > 0}
-          />
-          <StatTile
-            label="Credited to bank"
-            value={formatPaise(payouts.creditedPaise)}
-            hint={payouts.payoutCount === 0 ? 'No Razorpay payouts yet' : `${payouts.payoutCount} payout${payouts.payoutCount === 1 ? '' : 's'}${payouts.lastPayoutAt ? ` · last on ${shortDate.format(new Date(payouts.lastPayoutAt))}` : ''}`}
-            icon={Landmark}
-            color="emerald"
-            highlight={payouts.creditedPaise > 0}
-            link={{ to: '/accounts', label: 'Accounts' }}
-          />
-        </>
-      )}
-      <StatTile
-        label="Offline received"
-        value={formatPaise(offline.receivedPaise)}
-        hint={offline.count === 0 ? 'No offline payments' : `${payments(offline.count)} · ${formatPaise(offline.cashPaise)} cash · ${formatPaise(offline.otherPaise)} UPI, card & other`}
-        icon={Store}
-        color="emerald"
-        highlight
-      />
-      <StatTile
-        label="Refunded"
-        value={formatPaise(refundedPaise)}
-        hint={refundedPaise === 0 ? 'No refunds' : `${formatPaise(refunded.onlinePaise)} online · ${formatPaise(refunded.offlinePaise)} offline`}
-        icon={RotateCcw}
-        color="purple"
-      />
-      <StatTile label="Failed attempts" value={online.failed} hint="Website payments that didn’t go through" icon={XCircle} color={online.failed ? 'rose' : 'gray'} highlight={online.failed > 0} />
-      <StatTile label="Awaiting payment" value={summary.awaitingPayment} hint="Website orders with stock reserved" icon={Clock} color="orange" />
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-4">
+        <StatTile label="Online received" value={formatPaise(online.receivedPaise)} hint={`${payments(online.count)} on the website`} icon={Globe} color="blue" highlight />
+        {payouts && (
+          <>
+            <StatTile
+              label="On the way to bank"
+              value={formatPaise(payouts.onTheWayPaise)}
+              hint={`Whole business · ${
+                payouts.onTheWayCount === 0
+                  ? 'nothing waiting at Razorpay'
+                  : `${payments(payouts.onTheWayCount)} · ${payouts.feesKnown ? `after ${formatPaise(payouts.feesPaise)} Razorpay fees` : 'before some Razorpay fees'}`
+              }`}
+              icon={Hourglass}
+              color="orange"
+              highlight={payouts.onTheWayPaise > 0}
+            />
+            <StatTile
+              label="Credited to bank"
+              value={formatPaise(payouts.creditedPaise)}
+              hint={`Whole business · ${payouts.payoutCount === 0 ? 'no Razorpay payouts yet' : `${payouts.payoutCount} payout${payouts.payoutCount === 1 ? '' : 's'}${payouts.lastPayoutAt ? ` · last on ${shortDate.format(new Date(payouts.lastPayoutAt))}` : ''}`}`}
+              icon={Landmark}
+              color="emerald"
+              highlight={payouts.creditedPaise > 0}
+              link={{ to: '/accounts', label: 'Accounts' }}
+            />
+          </>
+        )}
+        <StatTile
+          label="Offline received"
+          value={formatPaise(offline.receivedPaise)}
+          hint={offline.count === 0 ? 'No offline payments' : `${payments(offline.count)} · ${formatPaise(offline.cashPaise)} cash · ${formatPaise(offline.otherPaise)} UPI, card & other`}
+          icon={Store}
+          color="emerald"
+          highlight
+        />
+        <StatTile
+          label="Refunded"
+          value={formatPaise(refundedPaise)}
+          hint={refundedPaise === 0 ? 'No refunds' : `${formatPaise(refunded.onlinePaise)} online · ${formatPaise(refunded.offlinePaise)} offline`}
+          icon={RotateCcw}
+          color="purple"
+        />
+        <StatTile label="Failed attempts" value={online.failed} hint="Website payments that didn’t go through" icon={XCircle} color={online.failed ? 'rose' : 'gray'} highlight={online.failed > 0} />
+        <StatTile label="Awaiting payment" value={summary.awaitingPayment} hint="Website orders with stock reserved" icon={Clock} color="orange" />
+      </div>
+      {payoutsElsewhere && <p className="text-xs font-medium text-gray-500">Razorpay pays into another branch’s account, so money on the way and credited to bank is not shown for {payoutsElsewhere}.</p>}
     </div>
   );
 }
@@ -100,7 +105,10 @@ function StatusBadge({ payment }: { payment: PaymentRow }) {
 export default function PaymentsPage() {
   const { can, user } = useSession();
   const [credentialsOpen, setCredentialsOpen] = useState(false);
-  const [filters, setFilters] = useState<PaymentFilters>({ channel: 'online', status: 'all', page: 1, search: '', from: '', to: '' });
+  const { branch, branches, isAll } = useBranch();
+  const [filters, setFilters] = useState<PaymentFilters>({ channel: 'online', status: 'all', page: 1, search: '', from: '', to: '', branch: null });
+  // The branch whose payments are on screen; undefined for every branch together.
+  const shownBranch = branch ?? branches.find((b) => b.id === filters.branch);
   const list = usePayments({ ...filters, search: useDeferredValue(filters.search) });
   const offline = filters.channel === 'offline';
   const [orderId, setOrderId] = useState<number | null>(null);
@@ -110,9 +118,8 @@ export default function PaymentsPage() {
   async function downloadCsv() {
     setDownloading(true);
     try {
-      const params = new URLSearchParams({ channel: filters.channel, status: filters.status });
-      for (const key of ['search', 'from', 'to'] as const) if (filters[key]) params.set(key, filters[key]);
-      await download(`/admin/payments/export.csv?${params}`, `ayyara-${filters.channel}-payments-${new Date().toISOString().slice(0, 10)}.csv`);
+      const name = shownBranch ? `-${shownBranch.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : '';
+      await download(`/admin/payments/export.csv?${paymentParams(filters)}`, `ayyara-${filters.channel}-payments${name}-${new Date().toISOString().slice(0, 10)}.csv`);
     } catch {
       toast('Could not export payments. Please try again.', 'error');
     } finally {
@@ -162,7 +169,13 @@ export default function PaymentsPage() {
       )}
       {configured?.mode === 'test' && <Badge tone="info">Razorpay test mode — no real money moves</Badge>}
 
-      {summary && <SummaryCards summary={summary} />}
+      {isAll && (
+        <div>
+          <BranchFilter className="w-full sm:w-48" value={filters.branch} onChange={(next) => update({ branch: next })} />
+        </div>
+      )}
+
+      {summary && <SummaryCards summary={summary} payoutsElsewhere={!summary.payouts && can('accounts.view') && shownBranch && !list.isPlaceholderData ? shownBranch.name : null} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <div role="tablist" aria-label="Online or offline payments" className="flex w-fit max-w-full gap-1 rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
@@ -213,6 +226,7 @@ export default function PaymentsPage() {
               <thead>
                 <tr className="border-b border-border text-left text-xs text-fg-subtle">
                   <th className="px-5 py-3 font-medium">Date</th>
+                  {isAll && <th className="px-3 py-3 font-medium">Branch</th>}
                   <th className="px-3 py-3 font-medium">Order</th>
                   <th className="px-3 py-3 font-medium">{offline ? 'Reference' : 'Payment ID'}</th>
                   <th className="px-3 py-3 font-medium">Method</th>
@@ -224,6 +238,7 @@ export default function PaymentsPage() {
                 {list.data.items.map((p) => (
                   <tr key={p.id} className="cursor-pointer hover:bg-surface-muted" onClick={() => setOrderId(p.orderId)}>
                     <td className="px-5 py-3 text-fg-muted tabular-nums">{formatDateTime(p.createdAt)}</td>
+                    {isAll && <td className="px-3 py-3 font-medium">{p.branchName}</td>}
                     <td className="px-3 py-3">
                       <button type="button" className="font-mono text-sm hover:underline" onClick={() => setOrderId(p.orderId)}>
                         {p.orderNumber}
@@ -253,6 +268,7 @@ export default function PaymentsPage() {
                       <p className="text-xs text-fg-muted">
                         {formatDateTime(p.createdAt)} · {methodLabel(p.method)}
                       </p>
+                      {isAll && <p className="text-xs font-medium text-neutral-900">{p.branchName}</p>}
                       <div className="mt-1">
                         <StatusBadge payment={p} />
                       </div>

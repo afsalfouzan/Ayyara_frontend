@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { Panel } from '@/components/ui/Panel';
 import { Sheet } from '@/components/ui/Sheet';
+import { useBranch } from '@/features/branches/useBranch';
 import { useCustomer, useCustomers, useSubscribers } from '@/features/customers/api';
 import type { Channel } from '@/features/orders/api';
 import { OrderStateBadge } from '@/features/orders/labels';
@@ -36,6 +37,7 @@ export default function CustomersPage() {
   const subscribers = useSubscribers(page, deferredSearch, isSubscribers);
   const [openId, setOpenId] = useState<number | null>(null);
   const [orderId, setOrderId] = useState<number | null>(null);
+  const { isAll } = useBranch();
 
   return (
     <div className="space-y-6">
@@ -111,7 +113,10 @@ export default function CustomersPage() {
                   <li key={customer.id}>
                     <button type="button" onClick={() => setOpenId(customer.id)} className="flex w-full items-center gap-4 px-4 py-3.5 text-left hover:bg-surface-muted sm:px-5">
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium">{customer.name}</p>
+                        <p className="flex flex-wrap items-center gap-2 font-medium">
+                          {customer.name}
+                          {isAll && <Badge>{customer.branchName}</Badge>}
+                        </p>
                         <p className="truncate text-xs text-fg-muted">{[customer.email, customer.phone].filter(Boolean).join(' · ')}</p>
                       </div>
                       <div className="hidden text-right text-xs text-fg-muted sm:block">
@@ -141,7 +146,7 @@ function CustomerSheet({ customerId, onClose, onOpenOrder }: { customerId: numbe
   const query = useCustomer(customerId);
   const data = query.data;
   return (
-    <Sheet open={customerId != null} onClose={onClose} title={data?.customer.name ?? 'Customer'} description={data ? `Customer since ${formatDateTime(data.customer.createdAt)}` : undefined}>
+    <Sheet open={customerId != null} onClose={onClose} title={data?.customer.name ?? 'Customer'} description={data ? `${data.customer.branchName} · customer since ${formatDateTime(data.customer.createdAt)}` : undefined}>
       {query.isPending ? (
         <div className="h-64 animate-pulse rounded-lg bg-surface-muted" />
       ) : query.error ? (
@@ -197,6 +202,9 @@ function CustomerSheet({ customerId, onClose, onOpenOrder }: { customerId: numbe
 }
 
 function SubscribersPanel({ query, search, onSearch, onPage }: { query: ReturnType<typeof useSubscribers>; search: string; onSearch: (value: string) => void; onPage: (page: number) => void }) {
+  const { branch } = useBranch();
+  // Website sign-ups belong to the branch that takes website orders.
+  const elsewhere = branch != null && !branch.isOnline;
   return (
     <Panel>
       <div className="border-b border-border p-4 sm:px-5">
@@ -207,7 +215,7 @@ function SubscribersPanel({ query, search, onSearch, onPage }: { query: ReturnTy
       ) : query.error ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : query.data.items.length === 0 ? (
-        <EmptyState icon={Mail} title={search ? 'No matching subscribers' : 'No subscribers yet'} description={search ? 'Try a different search.' : 'People who sign up with “Stay updated” on the website appear here.'} />
+        <EmptyState icon={Mail} title={search ? 'No matching subscribers' : 'No subscribers yet'} description={search ? 'Try a different search.' : elsewhere ? 'Website sign-ups are listed in the branch that takes website orders.' : 'People who sign up with “Stay updated” on the website appear here.'} />
       ) : (
         <>
           <ul className="divide-y divide-border">

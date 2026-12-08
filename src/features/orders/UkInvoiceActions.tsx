@@ -5,6 +5,7 @@ import { controlClass, FormField } from '@/components/ui/controls';
 import { Modal } from '@/components/ui/Modal';
 import { toast } from '@/components/ui/Toast';
 import { useSession } from '@/features/auth/session';
+import { useBranch, useUnsaved } from '@/features/branches/useBranch';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { useEmailInvoice, useUpdateUkContact, type OrderDetail, type UkSending } from './api';
@@ -20,10 +21,12 @@ import { WhatsAppNumberInput } from './WhatsAppNumberInput';
 
 export function UkInvoiceActions({ order }: { order: OrderDetail }) {
   const { can } = useSession();
+  const { isAll } = useBranch();
   const uk = order.uk;
   const [editing, setEditing] = useState(false);
   if (!uk || order.status !== 'confirmed') return null;
-  const canAct = can('orders.create_offline');
+  // All branches shows what was sent, with nothing to press.
+  const canAct = !isAll && can('orders.create_offline');
   const nothingToSendTo = !order.phone && !order.email;
 
   return (
@@ -41,7 +44,7 @@ export function UkInvoiceActions({ order }: { order: OrderDetail }) {
           </Button>
         )}
       </div>
-      <p className="mb-3 text-xs text-fg-muted">Nothing is sent to UK customers by itself. Use WhatsApp or email when you’re ready.</p>
+      <p className="mb-3 text-xs text-fg-muted">Nothing is sent to UK customers by itself.{isAll ? '' : ' Use WhatsApp or email when you’re ready.'}</p>
 
       {uk.phoneNeedsCountryCode && (
         <p className="mb-3 flex items-start gap-1.5 rounded-lg bg-warning-bg px-3 py-2 text-xs text-warning">
@@ -114,6 +117,8 @@ function ContactForm({ order, onClose }: { order: OrderDetail; onClose: () => vo
   const [phone, setPhone] = useState(() => splitWhatsAppNumber(order.phone));
   const [email, setEmail] = useState(order.email ?? '');
   const [errors, setErrors] = useState<{ phone?: string; email?: string }>({});
+  const saved = splitWhatsAppNumber(order.phone);
+  useUnsaved(phone.number !== saved.number || phone.code !== saved.code || email !== (order.email ?? ''));
 
   async function submit(event: FormEvent) {
     event.preventDefault();

@@ -6,6 +6,8 @@ export type GroupBy = 'day' | 'week' | 'month';
 export type ReportRegion = 'all' | 'india' | 'uk';
 
 export type Report = {
+  /** All branches only: each branch's sales (before refunds) in the period. */
+  byBranch?: { branchId: number; name: string; orders: number; salesPaise: number; bottles: number }[];
   range: { from: string; to: string };
   groupBy: GroupBy;
   totals: {
@@ -48,8 +50,9 @@ export type Attention = {
   toCollectOrders: number;
   toCollectPaise: number;
   stock: { onHand: number; available: number; lowStock: number; outOfStock: number };
-  lowStock: { variantId: number; productName: string; sizeMl: number; available: number; threshold: number }[];
-  recentOrders: { id: number; orderNumber: string; channel: 'online' | 'offline'; customerName: string; totalPaise: number; status: string; paymentStatus: string; fulfilmentStatus: string; deliveryRequired: boolean; createdAt: string }[];
+  /** In All branches each branch's shortage is its own row, with the branch named. */
+  lowStock: { variantId: number; productName: string; sizeMl: number; available: number; threshold: number; branchId?: number; branchName?: string }[];
+  recentOrders: { id: number; branchName?: string; orderNumber: string; channel: 'online' | 'offline'; customerName: string; totalPaise: number; status: string; paymentStatus: string; fulfilmentStatus: string; deliveryRequired: boolean; createdAt: string }[];
 };
 
 const params = (from: string, to: string, groupBy: GroupBy) => new URLSearchParams({ from, to, groupBy }).toString();

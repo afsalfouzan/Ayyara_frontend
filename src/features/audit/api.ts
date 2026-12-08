@@ -3,6 +3,8 @@ import { api } from '@/lib/api';
 
 export type AuditLog = {
   id: number;
+  /** Null for entries that belong to no branch (older ones, sign-ins, users and settings). */
+  branchId: number | null;
   actorUserId: number | null;
   actorLabel: string;
   action: string;

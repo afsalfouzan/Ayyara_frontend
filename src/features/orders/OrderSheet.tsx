@@ -11,6 +11,7 @@ import { PaidFromChoice } from '@/components/ui/PaidFromChoice';
 import { Sheet } from '@/components/ui/Sheet';
 import { toast } from '@/components/ui/Toast';
 import { useSession } from '@/features/auth/session';
+import { useBranch, useUnsaved } from '@/features/branches/useBranch';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { formatPaise } from '@/lib/money';
@@ -25,7 +26,7 @@ import { FULFILMENT_LABEL, HISTORY_LABEL, OrderStateBadge, PAYMENT_LABEL } from 
 export function OrderSheet({ orderId, onClose }: { orderId: number | null; onClose: () => void }) {
   const order = useOrder(orderId);
   return (
-    <Sheet open={orderId != null} onClose={onClose} title={order.data ? `Order ${order.data.orderNumber}` : 'Order'} description={order.data ? `Placed ${formatDateTime(order.data.createdAt)}` : undefined}>
+    <Sheet open={orderId != null} onClose={onClose} title={order.data ? `Order ${order.data.orderNumber}` : 'Order'} description={order.data ? `${order.data.branchName} · placed ${formatDateTime(order.data.createdAt)}` : undefined}>
       {order.isPending ? (
         <div className="h-96 animate-pulse rounded-lg bg-surface-muted" />
       ) : order.error ? (
@@ -37,8 +38,16 @@ export function OrderSheet({ orderId, onClose }: { orderId: number | null; onClo
   );
 }
 
-function OrderBody({ order }: { order: OrderDetail }) {
+/** What the person may do to an order here. All branches shows the details only. */
+function useOrderAccess() {
   const { can } = useSession();
+  const { isAll } = useBranch();
+  return { can: (permission: Parameters<typeof can>[0]) => !isAll && can(permission), readOnly: isAll };
+}
+
+function OrderBody({ order }: { order: OrderDetail }) {
+  const { can, readOnly } = useOrderAccess();
+  const here = order.branchName;
   const canUpdate = can('orders.update_fulfilment');
   const offline = order.channel === 'offline';
   const uk = order.sellingRegion === 'uk';
@@ -75,9 +84,11 @@ function OrderBody({ order }: { order: OrderDetail }) {
         <InvoiceButton order={order} label="Download invoice" className="ml-auto" />
       </div>
 
-      {uk && <p className="rounded-lg bg-info-bg px-3 py-2.5 text-xs text-info">Sold in the UK. Godown stock was not changed, and nothing is sent to the customer by itself: send the invoice below when you’re ready.</p>}
+      {readOnly && <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-xs font-medium text-gray-600">View only in All branches. Choose {here} at the top to change this order.</p>}
 
-      <WhatsAppActions order={order} />
+      {uk && <p className="rounded-lg bg-info-bg px-3 py-2.5 text-xs text-info">Sold in the UK. Godown stock was not changed, and nothing is sent to the customer by itself{readOnly ? '.' : ': send the invoice below when you’re ready.'}</p>}
+
+      {!readOnly && <WhatsAppActions order={order} />}
       <UkInvoiceActions order={order} />
 
       {order.status === 'pending_payment' && order.reservationExpiresAt && (
@@ -250,7 +261,7 @@ function OrderBody({ order }: { order: OrderDetail }) {
       <DispatchDialog order={order} open={dispatching} onClose={() => setDispatching(false)} />
       <ConfirmDialog
         open={confirmStep !== null}
-        title={confirmStep ? `Mark ${order.orderNumber} as ${FULFILMENT_LABEL[confirmStep as keyof typeof FULFILMENT_LABEL].toLowerCase()}?` : ''}
+        title={confirmStep ? `Mark ${here} order ${order.orderNumber} as ${FULFILMENT_LABEL[confirmStep as keyof typeof FULFILMENT_LABEL].toLowerCase()}?` : ''}
         tone="primary"
         confirmLabel="Yes, update order"
         loading={fulfil.isPending}
@@ -271,6 +282,8 @@ function CancelRefundedDialog({ order, open, onClose }: { order: OrderDetail; op
   const cancel = useCancelRefundedOrder(order.id);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
+  const here = order.branchName;
+  useUnsaved(open && Boolean(reason.trim()));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -286,7 +299,7 @@ function CancelRefundedDialog({ order, open, onClose }: { order: OrderDetail; op
   }
 
   return (
-    <Modal size="md" open={open} onClose={onClose} title={`Cancel ${order.orderNumber}?`} description="The customer already has their money back. This closes the order and puts its bottles back in stock. No money moves. This can’t be undone.">
+    <Modal size="md" open={open} onClose={onClose} title={`Cancel ${here} order ${order.orderNumber}?`} description={`The customer already has their money back. This closes the order and puts its bottles back in ${here} stock. No money moves. This can’t be undone.`}>
       <form onSubmit={submit} className="space-y-4">
         <FormField label="Reason" htmlFor="cancel-refunded-reason" error={error}>
           <TextArea id="cancel-refunded-reason" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
@@ -296,7 +309,7 @@ function CancelRefundedDialog({ order, open, onClose }: { order: OrderDetail; op
             Keep order
           </Button>
           <Button type="submit" variant="danger" loading={cancel.isPending}>
-            Cancel and restock
+            Cancel and restock {here}
           </Button>
         </div>
       </form>
@@ -312,6 +325,8 @@ function CancelDialog({ order, open, onClose }: { order: OrderDetail; open: bool
   const cancel = offline ? cancelOffline : cancelOnline;
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
+  const here = order.branchName;
+  useUnsaved(open && Boolean(reason.trim()));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -331,11 +346,11 @@ function CancelDialog({ order, open, onClose }: { order: OrderDetail; open: bool
       size="md"
       open={open}
       onClose={onClose}
-      title={`Cancel ${order.orderNumber}?`}
+      title={`Cancel ${here} order ${order.orderNumber}?`}
       description={
         offline
-          ? `${uk ? 'Godown stock is not changed.' : 'The bottles go back into stock.'}${order.paymentStatus === 'paid' ? ' A refund is recorded — return the money to the customer yourself (cash, UPI, etc.).' : ''} This can’t be undone.`
-          : 'The reserved stock goes back on sale. This can’t be undone.'
+          ? `${uk ? 'Godown stock is not changed.' : `The bottles go back into ${here} stock.`}${order.paymentStatus === 'paid' ? ` A refund is recorded in ${here}’s accounts — return the money to the customer yourself (cash, UPI, etc.).` : ''} This can’t be undone.`
+          : `The reserved stock goes back on sale in ${here}. This can’t be undone.`
       }
     >
       <form onSubmit={submit} className="space-y-4">
@@ -365,6 +380,8 @@ function DispatchDialog({ order, open, onClose }: { order: OrderDetail; open: bo
   const [confirming, setConfirming] = useState(false);
   const chargePaise = charge.trim() ? parseRupees(charge) : null;
   const hasCharge = chargePaise != null && !Number.isNaN(chargePaise) && chargePaise > 0;
+  const here = order.branchName;
+  useUnsaved(open && Boolean(courier.trim() || tracking.trim() || charge.trim()));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -394,7 +411,7 @@ function DispatchDialog({ order, open, onClose }: { order: OrderDetail; open: bo
   }
 
   return (
-    <Modal size="md" open={open} onClose={onClose} title="Mark dispatched" description={order.orderNumber}>
+    <Modal size="md" open={open} onClose={onClose} title="Mark dispatched" description={`${order.orderNumber} · ${here}`}>
       <form onSubmit={submit} className="space-y-4">
         <FormField label="Courier" htmlFor="courier" error={errors.courier}>
           <input id="courier" list="couriers" className={`${controlClass} w-full`} value={courier} onChange={(e) => setCourier(e.target.value)} autoFocus />
@@ -421,7 +438,7 @@ function DispatchDialog({ order, open, onClose }: { order: OrderDetail; open: bo
         </div>
         <ConfirmDialog
           open={confirming}
-          title={`Dispatch ${order.orderNumber}?`}
+          title={`Dispatch ${order.orderNumber} from ${here}?`}
           tone="primary"
           confirmLabel="Yes, mark dispatched"
           loading={fulfil.isPending}
@@ -434,7 +451,7 @@ function DispatchDialog({ order, open, onClose }: { order: OrderDetail; open: bo
               </p>
               {hasCharge && paidFrom && (
                 <p className="mt-1">
-                  Courier charge {formatPaise(chargePaise!)}, paid from {paidFrom === 'cash' ? 'Cash in hand' : order.courierBankName}.
+                  Courier charge {formatPaise(chargePaise!)}, paid from {here}’s {paidFrom === 'cash' ? 'Cash in hand' : `bank account, ${order.courierBankName}`}.
                 </p>
               )}
               <p className="mt-2">Check the tracking number: if we have the customer’s email address, these details are emailed straight away (unless that email is turned off), and dispatch can’t be undone.</p>
@@ -459,7 +476,7 @@ function courierPaidFromChoices(bankName: string | null): { options: { key: Cour
 
 /** What the shop paid the courier, shown under the tracking details; staff who dispatch orders can add or change it. */
 function CourierCharge({ order }: { order: OrderDetail }) {
-  const { can } = useSession();
+  const { can } = useOrderAccess();
   const save = useSetCourierCharge(order.id);
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState('');
@@ -469,6 +486,7 @@ function CourierCharge({ order }: { order: OrderDetail }) {
   const canEdit = can('orders.update_fulfilment');
   const paise = value.trim() ? parseRupees(value) : null;
   const hasCharge = paise != null && !Number.isNaN(paise) && paise > 0;
+  useUnsaved(editing && value !== (order.courierChargePaise != null ? paiseToInput(order.courierChargePaise) : ''));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -504,7 +522,7 @@ function CourierCharge({ order }: { order: OrderDetail }) {
           </Button>
         </div>
         {hasCharge && <PaidFromChoice {...courierPaidFromChoices(order.courierBankName)} value={paidFrom} onChange={setPaidFrom} error={paidFromError} />}
-        <p className="text-xs text-fg-muted">Leave it empty to remove the charge. Accounts is corrected to match.</p>
+        <p className="text-xs text-fg-muted">Leave it empty to remove the charge. {order.branchName}’s accounts are corrected to match.</p>
       </form>
     );
   }
@@ -534,7 +552,7 @@ function CourierCharge({ order }: { order: OrderDetail }) {
 }
 
 function PaymentsAndRefunds({ order }: { order: OrderDetail }) {
-  const { can } = useSession();
+  const { can } = useOrderAccess();
   const sync = useSyncRefund();
   const [refunding, setRefunding] = useState(false);
   // Razorpay refunds only; offline orders are refunded by cancelling them.
@@ -618,7 +636,7 @@ function PaymentsAndRefunds({ order }: { order: OrderDetail }) {
 
 function RefundDialog({ order, open, onClose }: { order: OrderDetail; open: boolean; onClose: () => void }) {
   return (
-    <Modal size="md" open={open} onClose={onClose} title={`Refund ${order.orderNumber}`} description={`Up to ${formatPaise(order.refundablePaise)} can be refunded to the customer’s original payment method.`}>
+    <Modal size="md" open={open} onClose={onClose} title={`Refund ${order.orderNumber} · ${order.branchName}`} description={`Up to ${formatPaise(order.refundablePaise)} can be refunded to the customer’s original payment method.`}>
       {open && <RefundForm order={order} onDone={onClose} />}
     </Modal>
   );
@@ -635,11 +653,13 @@ function RefundForm({ order, onDone }: { order: OrderDetail; onDone: () => void 
   const [stockAction, setStockAction] = useState<'none' | 'cancel_restock' | 'returned'>('none');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
+  const here = order.branchName;
+  useUnsaved(Boolean(reason.trim() || stockAction !== 'none' || amount !== paiseToInput(order.refundablePaise)));
 
   const options = [
     { value: 'none' as const, label: 'Refund money only', hint: 'Stock is not changed.', enabled: true },
-    { value: 'cancel_restock' as const, label: 'Cancel the order and put items back in stock', hint: 'Only before dispatch. Refunds the full remaining amount.', enabled: canCancel },
-    { value: 'returned' as const, label: 'Items were returned to the godown', hint: 'Adds the returned bottles back to stock.', enabled: canReturn },
+    { value: 'cancel_restock' as const, label: `Cancel the order and put items back in ${here} stock`, hint: 'Only before dispatch. Refunds the full remaining amount.', enabled: canCancel },
+    { value: 'returned' as const, label: `Items were returned to ${here}`, hint: `Adds the returned bottles back to ${here} stock.`, enabled: canReturn },
   ];
 
   async function submit(event: FormEvent) {
@@ -680,7 +700,7 @@ function RefundForm({ order, onDone }: { order: OrderDetail; onDone: () => void 
         <legend className="mb-2 text-sm font-medium">What about the bottles?</legend>
         {fullMoneyOnlyBeforeDispatch && (
           <p className="mb-2 rounded-lg bg-warning-bg px-3 py-2 text-xs text-warning">
-            You’re refunding the whole amount and this order hasn’t been dispatched. If the customer won’t receive anything, choose “Cancel the order and put items back in stock”, so the order closes and the bottles return to stock.
+            You’re refunding the whole amount and this order hasn’t been dispatched. If the customer won’t receive anything, choose “Cancel the order and put items back in {here} stock”, so the order closes and the bottles return to stock.
           </p>
         )}
         <div className="space-y-2">
@@ -719,7 +739,7 @@ function RefundForm({ order, onDone }: { order: OrderDetail; onDone: () => void 
       </div>
       <ConfirmDialog
         open={confirming}
-        title={`Refund ${formatPaise(parseRupees(amount) || 0)} to the customer?`}
+        title={`Refund ${formatPaise(parseRupees(amount) || 0)} for ${here} order ${order.orderNumber}?`}
         confirmLabel="Yes, refund"
         loading={create.isPending}
         onCancel={() => setConfirming(false)}
@@ -729,7 +749,7 @@ function RefundForm({ order, onDone }: { order: OrderDetail; onDone: () => void 
             <p className="font-medium text-fg">{options.find((option) => option.value === stockAction)?.label}</p>
             {fullMoneyOnlyBeforeDispatch && (
               <p className="mt-2 rounded-lg bg-warning-bg px-3 py-2 text-warning">
-                This refunds everything but keeps the order open and the bottles counted as sold. If nothing will be sent, go back and choose “Cancel the order and put items back in stock”.
+                This refunds everything but keeps the order open and the bottles counted as sold. If nothing will be sent, go back and choose “Cancel the order and put items back in {here} stock”.
               </p>
             )}
             <p className="mt-2">The money is sent back through Razorpay straight away. A refund can’t be stopped or undone once sent.</p>
@@ -745,6 +765,8 @@ function RecordPaymentDialog({ order, open, onClose }: { order: OrderDetail; ope
   const [method, setMethod] = useState<OfflineMethod>('cash');
   const [reference, setReference] = useState('');
   const [confirming, setConfirming] = useState(false);
+  const here = order.branchName;
+  useUnsaved(open && Boolean(reference.trim()));
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -764,7 +786,7 @@ function RecordPaymentDialog({ order, open, onClose }: { order: OrderDetail; ope
   }
 
   return (
-    <Modal size="md" open={open} onClose={onClose} title="Record payment" description={`${order.orderNumber} · ${formatPaise(order.totalPaise)}`}>
+    <Modal size="md" open={open} onClose={onClose} title="Record payment" description={`${order.orderNumber} · ${here} · ${formatPaise(order.totalPaise)}`}>
       <form onSubmit={submit} className="space-y-4">
         <div role="radiogroup" aria-label="Payment method" className="flex flex-wrap gap-2">
           {OFFLINE_METHODS.map((m) => (
@@ -794,13 +816,13 @@ function RecordPaymentDialog({ order, open, onClose }: { order: OrderDetail; ope
           </Button>
           <ConfirmDialog
             open={confirming}
-            title={`Mark ${formatPaise(order.totalPaise)} as received by ${OFFLINE_METHOD_LABEL[method]}?`}
+            title={`Mark ${formatPaise(order.totalPaise)} as received in ${here} by ${OFFLINE_METHOD_LABEL[method]}?`}
             tone="primary"
             confirmLabel="Yes, mark as paid"
             loading={record.isPending}
             onCancel={() => setConfirming(false)}
             onConfirm={() => void markPaid()}
-            message={`${order.orderNumber} is marked paid and the money is added to ${method === 'cash' ? 'Cash in hand' : 'the bank account that receives offline money'} in Accounts.`}
+            message={`${order.orderNumber} is marked paid and the money is added to ${here}’s ${method === 'cash' ? 'Cash in hand' : 'bank account that receives offline money'} in Accounts.`}
           />
         </div>
       </form>

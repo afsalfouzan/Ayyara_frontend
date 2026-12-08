@@ -8,6 +8,7 @@ import { ModuleCard, Panel, SectionCard } from '@/components/ui/Panel';
 import { KpiCard } from '@/components/ui/StatTile';
 import { BalanceStrip } from '@/features/accounts/BalanceStrip';
 import { useSession } from '@/features/auth/session';
+import { BranchSalesCard } from '@/features/branches/BranchTable';
 import { useProfit } from '@/features/profit/api';
 import { OrderStateBadge } from '@/features/orders/labels';
 import { useDashboard, useFirstDay, type Attention, type Report } from '@/features/reports/api';
@@ -193,6 +194,8 @@ function DashboardBody({ report, attention, canSeeOrders, canSeeStock, isOwner }
         </li>
       </ul>
 
+      {report.byBranch && <BranchSalesCard rows={report.byBranch} />}
+
       <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
         <SectionCard icon={BarChart3} title="Daily Sales Trend" subtitle={`Online + offline revenue per ${report.groupBy} (₹)`} link={{ to: '/reports', label: 'All Reports', external: true }}>
           <SalesTrendChart report={report} />
@@ -293,6 +296,7 @@ function DashboardBody({ report, attention, canSeeOrders, canSeeStock, isOwner }
                           <OrderStateBadge order={o as Parameters<typeof OrderStateBadge>[0]['order']} />
                         </p>
                         <p className="truncate text-[11px] text-gray-500">
+                          {o.branchName && `${o.branchName} · `}
                           {o.customerName} · {formatRelative(o.createdAt)}
                         </p>
                       </div>

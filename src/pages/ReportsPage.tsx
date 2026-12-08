@@ -10,6 +10,8 @@ import { Panel, PanelHeader } from '@/components/ui/Panel';
 import { StatTile } from '@/components/ui/StatTile';
 import { toast } from '@/components/ui/Toast';
 import { useSession } from '@/features/auth/session';
+import { BranchSalesCard } from '@/features/branches/BranchTable';
+import { useBranch } from '@/features/branches/useBranch';
 import { useFirstDay, useReport, type GroupBy, type Report, type ReportRegion } from '@/features/reports/api';
 import { ChannelPie, SalesTrendChart } from '@/features/reports/charts';
 import { allTimeRange, defaultGroupBy, periodLabel, presetRange, type Range } from '@/features/reports/range';
@@ -19,6 +21,9 @@ import { formatPaise } from '@/lib/money';
 
 export default function ReportsPage() {
   const { can } = useSession();
+  const { branch, isAll } = useBranch();
+  // UK sales are the main branch's, so they show there and in All branches only.
+  const showUk = isAll || Boolean(branch?.isMain);
   const firstDay = useFirstDay();
   const [picked, setRange] = useState<Range | null>(null);
   // Opens on "All time"; if the first day can't be loaded, on the last 30 days instead.
@@ -64,11 +69,13 @@ export default function ReportsPage() {
       />
       <div className="flex flex-wrap items-center gap-2">
         {range && <RangePicker value={range} onChange={setRange} firstDay={firstDay.data ?? null} />}
-        <Select aria-label="Region" value={region} onChange={(e) => setRegion(e.target.value as ReportRegion)}>
-          <option value="all">All regions</option>
-          <option value="india">India</option>
-          <option value="uk">UK</option>
-        </Select>
+        {showUk && (
+          <Select aria-label="Region" value={region} onChange={(e) => setRegion(e.target.value as ReportRegion)}>
+            <option value="all">All regions</option>
+            <option value="india">India</option>
+            <option value="uk">UK</option>
+          </Select>
+        )}
         <Select aria-label="Group by" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy | 'auto')}>
           <option value="auto">Group: automatic</option>
           <option value="day">Daily</option>
@@ -84,13 +91,13 @@ export default function ReportsPage() {
       ) : !report.data ? (
         <div className="h-96 animate-pulse rounded-xl bg-gray-200/60" />
       ) : (
-        <ReportBody report={report.data} region={region} />
+        <ReportBody report={report.data} region={region} showUk={showUk} />
       )}
     </div>
   );
 }
 
-function ReportBody({ report, region }: { report: Report; region: ReportRegion }) {
+function ReportBody({ report, region, showUk }: { report: Report; region: ReportRegion; showUk: boolean }) {
   // The godown is in India; UK sales never move stock, so its stock panels stay hidden for the UK.
   const godown = region !== 'uk';
   // Purchase costs are confidential; the backend sends them only to those allowed to see costs.
@@ -113,6 +120,8 @@ function ReportBody({ report, region }: { report: Report; region: ReportRegion }
           <StatTile label="Bottles received" value={report.stockFlow.received} hint="From purchases" icon={Boxes} color="teal" />
         </li>
       </ul>
+
+      {report.byBranch && <BranchSalesCard rows={report.byBranch} />}
 
       {/* Profit second, after the headline figures, for those allowed to see it. */}
       {f ? (
@@ -187,34 +196,36 @@ function ReportBody({ report, region }: { report: Report; region: ReportRegion }
         </Panel>
       </div>
 
-      <Panel>
-        <PanelHeader icon={Globe2} iconClass="text-blue-600" title="Sales by region" description="India covers the website and Indian offline sales. UK sales are entered in rupees and don’t change godown stock." />
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[26rem] text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-fg-subtle">
-                <th className="px-5 py-3 font-medium">Region</th>
-                <th className="px-3 py-3 text-right font-medium">Orders</th>
-                <th className="px-3 py-3 text-right font-medium">Bottles</th>
-                <th className="px-5 py-3 text-right font-medium">Sales</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {report.regions.map((r) => (
-                <tr key={r.region}>
-                  <td className="px-5 py-2.5 font-medium">{r.region === 'uk' ? 'UK' : 'India'}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{r.orders}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{r.unitsSold}</td>
-                  <td className="px-5 py-2.5 text-right tabular-nums">{formatPaise(r.salesPaise)}</td>
+      {showUk && (
+        <Panel>
+          <PanelHeader icon={Globe2} iconClass="text-blue-600" title="Sales by region" description="India covers the website and Indian offline sales. UK sales are entered in rupees and don’t change godown stock." />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[26rem] text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs text-fg-subtle">
+                  <th className="px-5 py-3 font-medium">Region</th>
+                  <th className="px-3 py-3 text-right font-medium">Orders</th>
+                  <th className="px-3 py-3 text-right font-medium">Bottles</th>
+                  <th className="px-5 py-3 text-right font-medium">Sales</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {report.regions.map((r) => (
+                  <tr key={r.region}>
+                    <td className="px-5 py-2.5 font-medium">{r.region === 'uk' ? 'UK' : 'India'}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{r.orders}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{r.unitsSold}</td>
+                    <td className="px-5 py-2.5 text-right tabular-nums">{formatPaise(r.salesPaise)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      )}
 
       <Panel>
-        <PanelHeader icon={Trophy} iconClass="text-amber-500" title="Sales by perfume" description="Booked orders in this period. UK bottles are part of Offline." />
+        <PanelHeader icon={Trophy} iconClass="text-amber-500" title="Sales by perfume" description={showUk ? 'Booked orders in this period. UK bottles are part of Offline.' : 'Booked orders in this period.'} />
         {report.products.length === 0 ? (
           <p className="px-5 py-8 text-center text-sm text-fg-muted">No sales in this period.</p>
         ) : (
@@ -225,7 +236,7 @@ function ReportBody({ report, region }: { report: Report; region: ReportRegion }
                   <th className="px-5 py-3 font-medium">Perfume</th>
                   <th className="px-3 py-3 text-right font-medium">Online</th>
                   <th className="px-3 py-3 text-right font-medium">Offline</th>
-                  <th className="px-3 py-3 text-right font-medium">Of which UK</th>
+                  {showUk && <th className="px-3 py-3 text-right font-medium">Of which UK</th>}
                   <th className="px-3 py-3 text-right font-medium">Units</th>
                   <th className="px-3 py-3 text-right font-medium">Revenue</th>
                   <th className="px-3 py-3 text-right font-medium">Share</th>
@@ -243,7 +254,7 @@ function ReportBody({ report, region }: { report: Report; region: ReportRegion }
                       </td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{p.online}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{p.offline}</td>
-                      <td className="px-3 py-2.5 text-right text-fg-muted tabular-nums">{p.uk || '—'}</td>
+                      {showUk && <td className="px-3 py-2.5 text-right text-fg-muted tabular-nums">{p.uk || '—'}</td>}
                       <td className="px-3 py-2.5 text-right font-medium tabular-nums">{p.units}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{formatPaise(p.revenue)}</td>
                       <td className="px-3 py-2.5 text-right text-fg-muted tabular-nums">{(p.share * 100).toFixed(1)}%</td>

@@ -267,7 +267,7 @@ export function PerfumeBarChart({ products, height = 280, limit = 6 }: { product
 }
 
 /** Rose alert card for perfumes at or below their alert level. */
-export function LowStockCard({ items, limit = 6 }: { items: { variantId: number; productName: string; sizeMl: number; available: number }[]; limit?: number }) {
+export function LowStockCard({ items, limit = 6 }: { items: { variantId: number; productName: string; sizeMl: number; available: number; branchId?: number; branchName?: string }[]; limit?: number }) {
   return (
     <div className="flex h-full flex-col rounded-2xl border border-rose-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex items-center gap-2">
@@ -281,11 +281,12 @@ export function LowStockCard({ items, limit = 6 }: { items: { variantId: number;
       ) : (
         <ul className="space-y-3">
           {items.slice(0, limit).map((s) => (
-            <li key={s.variantId} className="flex justify-between gap-3 rounded-lg border border-rose-100/50 bg-rose-50/50 p-2.5 text-xs font-medium text-rose-800">
+            <li key={`${s.branchId ?? ''}:${s.variantId}`} className="flex justify-between gap-3 rounded-lg border border-rose-100/50 bg-rose-50/50 p-2.5 text-xs font-medium text-rose-800">
               <span>
                 {s.productName} · {s.sizeMl} ML
+                {s.branchName && <span className="block text-[11px] font-bold text-rose-900">{s.branchName}</span>}
               </span>
-              <span className="font-bold underline">{s.available <= 0 ? 'Out of stock' : `Only ${s.available} left`}</span>
+              <span className="shrink-0 font-bold underline">{s.available <= 0 ? 'Out of stock' : `Only ${s.available} left`}</span>
             </li>
           ))}
         </ul>

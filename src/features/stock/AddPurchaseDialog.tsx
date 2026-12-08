@@ -9,6 +9,7 @@ import { Modal } from '@/components/ui/Modal';
 import { PaidFromChoice } from '@/components/ui/PaidFromChoice';
 import { toast } from '@/components/ui/Toast';
 import { useSession } from '@/features/auth/session';
+import { useBranch, useUnsaved } from '@/features/branches/useBranch';
 import { ApiError } from '@/lib/api';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
 import { formatPaise, paiseToInput, parseRupees } from '@/lib/money';
@@ -41,8 +42,9 @@ const today = () => new Date().toLocaleDateString('en-CA');
 const isPending = (ref: string) => ref.startsWith('new:');
 
 export function AddPurchaseDialog({ open, onClose, perfumes, bankName }: { open: boolean; onClose: () => void; perfumes: Perfume[]; bankName: string | null | undefined }) {
+  const here = useBranch().branch?.name ?? '';
   return (
-    <Modal open={open} onClose={onClose} title="Add purchase" description="Stock received at the godown. Quantities are added as soon as you save.">
+    <Modal open={open} onClose={onClose} title={`Add purchase · ${here}`} description={`Stock received at ${here}. Quantities are added as soon as you save.`}>
       {open && <PurchaseForm perfumes={perfumes} bankName={bankName} onDone={onClose} />}
     </Modal>
   );
@@ -52,6 +54,7 @@ function PurchaseForm({ perfumes, bankName, onDone }: { perfumes: Perfume[]; ban
   const { can } = useSession();
   const canManage = can('products.manage');
   const canCost = can('purchases.view_cost');
+  const here = useBranch().branch?.name ?? '';
   const addPurchase = useAddPurchase();
   // One id per form: a double-click or retry can't record the delivery twice.
   const [requestId] = useState(() => crypto.randomUUID());
@@ -70,6 +73,7 @@ function PurchaseForm({ perfumes, bankName, onDone }: { perfumes: Perfume[]; ban
   // The checked purchase, waiting for a final yes: costs can't be changed once it is saved.
   const [confirming, setConfirming] = useState<PurchaseItemInput[] | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  useUnsaved(Boolean(note.trim() || paidFrom || pendingPerfumes.length || pendingSizes.length || rows.some((row) => row.perfume || row.quantity || row.cost)));
 
   const update = (key: string, patch: Partial<Row>) => setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
 
@@ -347,15 +351,15 @@ function PurchaseForm({ perfumes, bankName, onDone }: { perfumes: Perfume[]; ban
           Cancel
         </Button>
         <Button onClick={submit} loading={addPurchase.isPending} disabled={serverBehind}>
-          Save purchase
+          Add to {here} stock
         </Button>
       </div>
 
       <ConfirmDialog
         open={confirming !== null && chosen !== null && !serverBehind}
-        title="Save this purchase?"
+        title={`Add to ${here} stock?`}
         tone="primary"
-        confirmLabel="Yes, save purchase"
+        confirmLabel={`Yes, add to ${here} stock`}
         loading={addPurchase.isPending}
         onCancel={() => setConfirming(null)}
         onConfirm={() => confirming && void save(confirming)}
@@ -379,9 +383,10 @@ function PurchaseForm({ perfumes, bankName, onDone }: { perfumes: Perfume[]; ban
             </p>
             <p className="mt-2 font-medium text-fg">
               {chosen === 'none' && 'No money will be taken from Accounts.'}
-              {(chosen === 'cash' || chosen === 'bank') && `${formatPaise(totalCost)} will be taken from ${chosen === 'cash' ? 'Cash in hand' : bankName}.`}
+              {(chosen === 'cash' || chosen === 'bank') && `${formatPaise(totalCost)} will be taken from ${here}’s ${chosen === 'cash' ? 'Cash in hand' : `bank account, ${bankName}`}.`}
             </p>
-            <p className="mt-3">Check the costs carefully: they can’t be changed after saving. The bottles are added to stock straight away.</p>
+            {(pendingPerfumes.length > 0 || pendingSizes.length > 0) && <p className="mt-2">New perfumes, sizes and their prices appear in every branch.</p>}
+            <p className="mt-3">Check the costs carefully: they can’t be changed after saving. The bottles are added to {here} stock straight away.</p>
           </>
         }
       />

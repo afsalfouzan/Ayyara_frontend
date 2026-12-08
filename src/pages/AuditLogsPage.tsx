@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { Panel } from '@/components/ui/Panel';
+import { useBranch } from '@/features/branches/useBranch';
 import { useAuditActions, useAuditLogs, type AuditFilters, type AuditLog } from '@/features/audit/api';
 import { formatDateTime } from '@/lib/format';
 
@@ -73,6 +74,8 @@ export default function AuditLogsPage() {
 }
 
 function AuditRow({ log }: { log: AuditLog }) {
+  const { isAll, branches } = useBranch();
+  const branchName = isAll && log.branchId !== null ? (branches.find((branch) => branch.id === log.branchId)?.name ?? 'Closed branch') : null;
   const hasDetails = Boolean(log.metadata && Object.keys(log.metadata).length) || log.ip;
   return (
     <li>
@@ -83,7 +86,10 @@ function AuditRow({ log }: { log: AuditLog }) {
           </time>
           <div className="min-w-0">
             <p className="text-sm text-fg">{log.summary}</p>
-            <p className="truncate text-xs text-fg-muted">{log.actorLabel}</p>
+            <p className="truncate text-xs text-fg-muted">
+              {isAll && <span className="font-medium text-fg">{branchName ?? 'No branch'} · </span>}
+              {log.actorLabel}
+            </p>
           </div>
           <div className="flex items-center gap-2">
             <Badge tone={toneOf(log.action)} className="font-mono">
