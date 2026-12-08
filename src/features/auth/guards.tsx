@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { ErrorState } from '@/components/ui/DataState';
+import { useBranchSync } from '@/features/branches/useBranch';
 import type { Permission } from '@/lib/permissions';
 import { ForbiddenPage } from '@/pages/ForbiddenPage';
 import { useSession } from './session';
@@ -18,6 +19,8 @@ export function FullScreenLoader() {
 export function RequireAuth() {
   const { user, isLoading, error, refetch } = useSession();
   const location = useLocation();
+  // No page loads before its branch is settled.
+  const branchReady = useBranchSync(user);
   if (isLoading) return <FullScreenLoader />;
   if (error && !user) {
     return (
@@ -28,6 +31,7 @@ export function RequireAuth() {
   }
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   if (user.mustChangePassword) return <Navigate to="/set-password" replace />;
+  if (!branchReady) return <FullScreenLoader />;
   return <Outlet />;
 }
 

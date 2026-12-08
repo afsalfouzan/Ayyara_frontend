@@ -16,10 +16,10 @@ import { AccountDialog, CancelEntryDialog, EntryDialog, MatchDialog, TransferDia
 import { useSession } from '@/features/auth/session';
 import { FILTER_PRESETS, presetRange } from '@/features/reports/range';
 import { formatDateRange, formatDay } from '@/lib/dates';
+import { download } from '@/lib/download';
 import { messageOf } from '@/lib/errors';
 import { formatPaise } from '@/lib/money';
 
-const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 const MANUAL_TYPES = ['income', 'expense', 'transfer', 'adjustment', 'stock_purchase'];
 
 /** Money with an explicit sign: "+₹4,500" in green, "−₹1,200" in red. */
@@ -59,7 +59,7 @@ function AccountCard({
 }) {
   const cash = account.kind === 'cash';
   const Icon = cash ? Banknote : Landmark;
-  const showRazorpay = razorpay.configured && razorpay.accountId === account.id;
+  const showRazorpay = razorpay?.configured && razorpay.accountId === account.id;
   return (
     <div className={clsx('flex flex-col rounded-2xl border bg-white shadow-sm transition-shadow', selected ? 'border-neutral-900 ring-1 ring-neutral-900' : 'border-gray-200', !account.isActive && 'opacity-60')}>
       <button type="button" onClick={onSelect} aria-pressed={selected} className="flex flex-1 flex-col items-stretch justify-start rounded-t-2xl p-4 text-left sm:p-5">
@@ -198,11 +198,7 @@ export default function AccountsPage() {
       const params = new URLSearchParams();
       if (range.from) params.set('from', range.from);
       if (range.to) params.set('to', range.to);
-      const response = await fetch(`${API_URL}/admin/finance/accounts/${selected.id}/export.csv?${params}`, { credentials: 'include', headers: { 'X-Requested-With': 'ayyara-admin' } });
-      if (!response.ok) throw new Error('Export failed');
-      const url = URL.createObjectURL(await response.blob());
-      Object.assign(document.createElement('a'), { href: url, download: `${selected.name.replace(/\s+/g, '-').toLowerCase()}-statement.csv` }).click();
-      URL.revokeObjectURL(url);
+      await download(`/admin/finance/accounts/${selected.id}/export.csv?${params}`, `${selected.name.replace(/\s+/g, '-').toLowerCase()}-statement.csv`);
     } catch {
       toast('Could not export the statement. Please try again.', 'error');
     } finally {
@@ -276,7 +272,7 @@ export default function AccountsPage() {
           </Button>
         </div>
       )}
-      {razorpay.lastError && (
+      {razorpay?.lastError && (
         <p className="flex items-start gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs font-medium text-orange-900">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
           Couldn’t check Razorpay for new payouts the last time. Balances are correct up to the last payout recorded; it will be tried again automatically.

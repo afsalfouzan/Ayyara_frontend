@@ -26,7 +26,7 @@ export function BalanceStrip() {
         <div className="shrink-0">
           <p className="text-[11px] font-bold tracking-wide text-gray-500 uppercase">Account balance now</p>
           <p className={clsx('mt-1 font-mono text-2xl font-bold tabular-nums lg:text-3xl', totalBalancePaise < 0 ? 'text-rose-600' : 'text-neutral-900')}>{formatPaise(totalBalancePaise)}</p>
-          {razorpay.configured && razorpay.onTheWayPaise > 0 && (
+          {razorpay?.configured && razorpay.onTheWayPaise > 0 && (
             <p className="mt-0.5 text-[11px] text-blue-700">
               + <span className="font-mono font-bold">{formatPaise(razorpay.onTheWayPaise)}</span> on the way from Razorpay
             </p>

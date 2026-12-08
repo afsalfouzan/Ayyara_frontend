@@ -17,6 +17,7 @@ import { useSession } from '@/features/auth/session';
 import { OrderSheet } from '@/features/orders/OrderSheet';
 import { RazorpayDialog } from '@/features/settings/RazorpayDialog';
 import { methodLabel, usePayments, type PaymentFilters, type PaymentRow, type PaymentSummary } from '@/features/payments/api';
+import { download } from '@/lib/download';
 import { formatDateTime } from '@/lib/format';
 import { formatPaise } from '@/lib/money';
 
@@ -88,8 +89,6 @@ function SummaryCards({ summary }: { summary: PaymentSummary }) {
   );
 }
 
-const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
-
 function StatusBadge({ payment }: { payment: PaymentRow }) {
   if (payment.status === 'failed') return <Badge tone="danger"><XCircle className="size-3" aria-hidden />Failed</Badge>;
   if (payment.status === 'refunded') return <Badge tone="neutral"><RotateCcw className="size-3" aria-hidden />Refunded</Badge>;
@@ -113,12 +112,7 @@ export default function PaymentsPage() {
     try {
       const params = new URLSearchParams({ channel: filters.channel, status: filters.status });
       for (const key of ['search', 'from', 'to'] as const) if (filters[key]) params.set(key, filters[key]);
-      const response = await fetch(`${API_URL}/admin/payments/export.csv?${params}`, { credentials: 'include', headers: { 'X-Requested-With': 'ayyara-admin' } });
-      if (!response.ok) throw new Error('Export failed');
-      const url = URL.createObjectURL(await response.blob());
-      const link = Object.assign(document.createElement('a'), { href: url, download: `ayyara-${filters.channel}-payments-${new Date().toISOString().slice(0, 10)}.csv` });
-      link.click();
-      URL.revokeObjectURL(url);
+      await download(`/admin/payments/export.csv?${params}`, `ayyara-${filters.channel}-payments-${new Date().toISOString().slice(0, 10)}.csv`);
     } catch {
       toast('Could not export payments. Please try again.', 'error');
     } finally {

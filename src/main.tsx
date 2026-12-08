@@ -20,7 +20,9 @@ function handleAuthError(error: unknown) {
     queryClient.clear();
     queryClient.setQueryData(sessionQueryKey, null);
   }
-  if (error instanceof ApiError && error.code === 'PASSWORD_CHANGE_REQUIRED') {
+  // A changed password rule, access or branch: ask again who and where this person is.
+  // The auth guard then moves them off a branch they can no longer open.
+  if (error instanceof ApiError && (error.status === 403 || error.code === 'PASSWORD_CHANGE_REQUIRED' || error.code === 'BRANCH_CLOSED' || error.message === 'Branch not found')) {
     void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
   }
 }

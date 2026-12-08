@@ -1,8 +1,12 @@
 import { clsx } from 'clsx';
-import { Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { useState } from 'react';
+import { Menu, PanelLeftClose, PanelLeftOpen, Store } from 'lucide-react';
+import { Fragment, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { navigation } from '@/app/navigation';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { useSession } from '@/features/auth/session';
+import { useSelection } from '@/features/branches/branch-store';
+import { BranchPrompts, BranchSwitcher } from '@/features/branches/BranchSwitcher';
 import { InstallButton, UpdatePrompt } from './AppUpdates';
 import { BrandMark } from './BrandMark';
 import { MobileDrawer } from './MobileDrawer';
@@ -23,6 +27,9 @@ export function AppShell() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const location = useLocation();
+  const { user } = useSession();
+  const selection = useSelection();
+  const noBranch = Boolean(user?.branches) && selection === null && location.pathname !== '/account';
 
   // Close the drawer whenever the route changes.
   const [lastPath, setLastPath] = useState(location.pathname);
@@ -99,15 +106,24 @@ export function AppShell() {
             <BrandMark collapsed />
           </Link>
           {pageTitle && <p className="hidden text-base font-bold text-neutral-900 lg:block">{pageTitle}</p>}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-2">
             <InstallButton />
+            <BranchSwitcher />
             <UserMenu />
           </div>
         </header>
 
         <main id="content" className="mx-auto w-full max-w-8xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-6">
-          <Outlet />
+          {noBranch ? (
+            <EmptyState icon={Store} title="No branch yet" description="You have not been given a branch. Ask the owner to give you access." />
+          ) : (
+            // A new branch gets a new page: nothing typed or loaded for the old one carries over.
+            <Fragment key={String(selection)}>
+              <Outlet />
+            </Fragment>
+          )}
         </main>
+        <BranchPrompts />
         <UpdatePrompt />
       </div>
     </div>

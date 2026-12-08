@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
 import { InputField } from '@/components/ui/Field';
 import { sessionQueryKey, type SessionUser } from '@/features/auth/session';
+import { useUnsaved } from '@/features/branches/useBranch';
 import { api } from '@/lib/api';
 import { fieldErrorsOf, messageOf } from '@/lib/errors';
 
@@ -24,6 +25,8 @@ export function ChangePasswordForm({ submitLabel = 'Update password', onSuccess 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [typed, setTyped] = useState(false);
+  useUnsaved(typed);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,6 +47,7 @@ export function ChangePasswordForm({ submitLabel = 'Update password', onSuccess 
       });
       queryClient.setQueryData(sessionQueryKey, user);
       form.reset();
+      setTyped(false);
       onSuccess?.();
     } catch (error) {
       const fieldErrors = fieldErrorsOf(error);
@@ -55,7 +59,7 @@ export function ChangePasswordForm({ submitLabel = 'Update password', onSuccess 
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+    <form onSubmit={handleSubmit} onInput={() => setTyped(true)} noValidate className="space-y-4">
       <InputField id="currentPassword" label="Current password" type="password" autoComplete="current-password" error={errors.currentPassword} />
       <InputField id="newPassword" label="New password" type="password" autoComplete="new-password" error={errors.newPassword} />
       <InputField id="confirmPassword" label="Confirm new password" type="password" autoComplete="new-password" error={errors.confirmPassword} />

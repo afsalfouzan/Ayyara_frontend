@@ -55,7 +55,8 @@ export type Overview = {
   accounts: Account[];
   totalBalancePaise: number;
   summary: MoneySummary;
-  razorpay: RazorpayStatus;
+  /** Null for a branch whose accounts don’t receive Razorpay payouts. */
+  razorpay: RazorpayStatus | null;
   categories: { expense: string[]; income: string[] };
   today: string;
 };

@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { download } from '@/lib/download';
 
 /** One day's figures in paise. Profit is sales minus every cost line. */
 export type ProfitAmounts = {
@@ -124,13 +125,5 @@ export const useDeleteInvestment = () => useProfitMutation((id: number) => api(`
 export const useSetStartDate = () => useProfitMutation((startDate: string) => api('/admin/profit/start-date', { method: 'PUT', body: { startDate } }));
 export const useSendReport = () => useMutation({ mutationFn: (date: string) => api<{ sent: number; to: string }>('/admin/profit/report/send', { method: 'POST', body: { date } }) });
 
-const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
-
 /** Fetches one day's report and saves it as a PDF. */
-export async function downloadReport(date: string) {
-  const response = await fetch(`${API_URL}/admin/profit/report.pdf?date=${date}`, { credentials: 'include', headers: { 'X-Requested-With': 'ayyara-admin' } });
-  if (!response.ok) throw new Error('The report could not be downloaded.');
-  const url = URL.createObjectURL(await response.blob());
-  Object.assign(document.createElement('a'), { href: url, download: `ayyara-daily-report-${date}.pdf` }).click();
-  URL.revokeObjectURL(url);
-}
+export const downloadReport = (date: string) => download(`/admin/profit/report.pdf?date=${date}`, `ayyara-daily-report-${date}.pdf`);

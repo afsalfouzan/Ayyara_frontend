@@ -14,9 +14,8 @@ import { useFirstDay, useReport, type GroupBy, type Report, type ReportRegion } 
 import { ChannelPie, SalesTrendChart } from '@/features/reports/charts';
 import { allTimeRange, defaultGroupBy, periodLabel, presetRange, type Range } from '@/features/reports/range';
 import { RangePicker } from '@/features/reports/RangePicker';
+import { download } from '@/lib/download';
 import { formatPaise } from '@/lib/money';
-
-const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 
 export default function ReportsPage() {
   const { can } = useSession();
@@ -35,11 +34,7 @@ export default function ReportsPage() {
     setExporting(kind);
     try {
       const params = new URLSearchParams({ from: range.from, to: range.to, groupBy: effectiveGroup, region, kind });
-      const response = await fetch(`${API_URL}/admin/reports/export.csv?${params}`, { credentials: 'include', headers: { 'X-Requested-With': 'ayyara-admin' } });
-      if (!response.ok) throw new Error();
-      const url = URL.createObjectURL(await response.blob());
-      Object.assign(document.createElement('a'), { href: url, download: `ayyara-${kind}${region === 'all' ? '' : `-${region}`}-${range.from}-to-${range.to}.csv` }).click();
-      URL.revokeObjectURL(url);
+      await download(`/admin/reports/export.csv?${params}`, `ayyara-${kind}${region === 'all' ? '' : `-${region}`}-${range.from}-to-${range.to}.csv`);
     } catch {
       toast('Could not export the report. Please try again.', 'error');
     } finally {
