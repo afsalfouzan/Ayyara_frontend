@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getSelection } from '@/features/branches/branch-store';
 import { api } from '@/lib/api';
 import { FINANCE_KEY, STOCK_KEY } from '@/lib/queryKeys';
 import type { StockStatus } from '@/components/ui/StatusBadges';
@@ -92,11 +93,14 @@ export function usePerfume(id: number | null) {
   });
 }
 
-/** Mutations return the fresh overview; write it straight into the cache. */
+/**
+ * Mutations return the fresh overview; write it straight into the cache, unless the branch was
+ * switched since the mutation started (`startedIn`, from onMutate): that answer belongs to the other branch.
+ */
 function useRefresh() {
   const queryClient = useQueryClient();
-  return (overview?: Partial<StockOverview>) => {
-    if (overview?.items) queryClient.setQueryData(STOCK_KEY, (current: StockOverview | undefined) => ({ ...current!, ...overview }));
+  return (overview?: Partial<StockOverview>, startedIn: ReturnType<typeof getSelection> = getSelection()) => {
+    if (overview?.items && startedIn === getSelection()) queryClient.setQueryData(STOCK_KEY, (current: StockOverview | undefined) => ({ ...current!, ...overview }));
     void queryClient.invalidateQueries({ queryKey: STOCK_KEY });
   };
 }
@@ -107,8 +111,9 @@ export function useAddPurchase() {
   return useMutation({
     mutationFn: (input: { requestId: string; purchaseDate: string; note: string | null; paidFrom: StockPaidFrom; items: PurchaseItemInput[] }) =>
       api<{ purchase: Purchase } & StockOverview>('/admin/stock/purchases', { method: 'POST', body: input }),
-    onSuccess: (data) => {
-      refresh(data);
+    onMutate: () => getSelection(),
+    onSuccess: (data, _input, startedIn) => {
+      refresh(data, startedIn);
       // The payment changes balances and statements in Accounts.
       void queryClient.invalidateQueries({ queryKey: FINANCE_KEY });
     },
@@ -147,7 +152,8 @@ export function useCorrectStock() {
   return useMutation({
     mutationFn: (input: { variantId: number; quantity: number; reasonCode: string; note: string; givenTo?: string; requestId: string }) =>
       api<StockOverview & { orderNumber?: string }>('/admin/stock/adjustments', { method: 'POST', body: input }),
-    onSuccess: (data) => refresh(data),
+    onMutate: () => getSelection(),
+    onSuccess: (data, _input, startedIn) => refresh(data, startedIn),
   });
 }
 
