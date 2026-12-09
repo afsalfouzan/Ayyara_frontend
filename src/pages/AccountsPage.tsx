@@ -25,6 +25,8 @@ import { messageOf } from '@/lib/errors';
 import { formatPaise } from '@/lib/money';
 
 const MANUAL_TYPES = ['income', 'expense', 'transfer', 'adjustment', 'stock_purchase'];
+/** Only the server writes this, on both sides of such a transfer. Cancelling it needs combined access. */
+const isBetweenBranches = (entry: Entry) => entry.type === 'transfer' && entry.description.startsWith('Transfer between branches · ');
 
 function AccountCard({
   account,
@@ -157,7 +159,7 @@ function TotalTiles({ totals, today }: { totals: NonNullable<Overview['totals']>
 
 export default function AccountsPage() {
   const { can, user } = useSession();
-  const { isAll, branch } = useBranch();
+  const { isAll, branch, canSeeAll } = useBranch();
   const several = useSeveralBranches();
   const here = branch?.name ?? '';
   // All branches is view only.
@@ -487,7 +489,7 @@ export default function AccountsPage() {
                 <tbody className="divide-y divide-border">
                   {statement.data.items.map((entry) => {
                     const cancelled = entry.reversedByEntryId != null || entry.isReversal;
-                    const canCancel = canManage && !cancelled && MANUAL_TYPES.includes(entry.type);
+                    const canCancel = canManage && !cancelled && MANUAL_TYPES.includes(entry.type) && (canSeeAll || !isBetweenBranches(entry));
                     return (
                       <tr key={entry.id} className={clsx(cancelled && 'bg-gray-50/60 text-gray-500')}>
                         <td className="px-5 py-3 whitespace-nowrap text-fg-muted tabular-nums">{formatDay(entry.entryDate)}</td>
@@ -517,7 +519,7 @@ export default function AccountsPage() {
               <ul className="divide-y divide-border md:hidden">
                 {statement.data.items.map((entry) => {
                   const cancelled = entry.reversedByEntryId != null || entry.isReversal;
-                  const canCancel = canManage && !cancelled && MANUAL_TYPES.includes(entry.type);
+                  const canCancel = canManage && !cancelled && MANUAL_TYPES.includes(entry.type) && (canSeeAll || !isBetweenBranches(entry));
                   return (
                     <li key={entry.id} className={clsx('px-4 py-3', cancelled && 'bg-gray-50/60')}>
                       <div className="flex items-start justify-between gap-3">

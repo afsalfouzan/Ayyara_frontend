@@ -14,7 +14,7 @@ export type Branch = {
   isActive: boolean;
   /** What the signed-in person may do in this branch. */
   permissions: Permission[];
-  /** Their role there, when the server says. */
+  /** Their role there; null for the owner or with no role. */
   roleName?: string | null;
 };
 

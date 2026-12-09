@@ -16,6 +16,8 @@ export type SessionUser = {
   /** Combined access: every branch and the All branches view. */
   isCombined?: boolean;
   branches?: Branch[];
+  /** How many branches the business has, closed ones and ones they can't open included. */
+  branchCount?: number;
   /** What they may do in All branches. */
   allPermissions?: Permission[];
 };
